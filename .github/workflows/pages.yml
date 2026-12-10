@@ -1,0 +1,49 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: Prepare for GitHub Pages
+        env:
+          REPO: ${{ github.event.repository.name }}
+        run: |
+          sed -i "s#^  distDir:#  basePath: \"/${REPO}\",\n  distDir:#" apps/web/next.config.ts
+          grep -rlE "[\"'\`]/(assets|occt)" apps/web/src --include=*.ts --include=*.tsx | xargs sed -i -E "s#([\"'\`])/(assets|occt)([/\"'\`])#\1/${REPO}/\2\3#g"
+          rm -rf apps/web/src/app/api
+          sed -i -E "s#replaceState\(null, \"\", \"/\"\)#replaceState(null, \"\", \"/${REPO}/\")#g; s#([\"\`])/\?editor=1#\1/${REPO}/?editor=1#g" apps/web/src/app/page.tsx
+      - name: Build
+        env:
+          STATIC_EXPORT: "true"
+        run: |
+          npm run copy:occt
+          npx next build apps/web
+          mv apps/web/.next-export site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
