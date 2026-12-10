@@ -3,6 +3,7 @@
 import { ChevronUp, CornerDownRight, Home, Link, Link2Off, LockKeyhole, LockKeyholeOpen, Minus, Plus, Split, Trash2, Waves } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { SnapGridControl } from "@/components/workplane/ShapeInspector";
+import { DEFAULT_LINE_WIDTH } from "@/lib/sketchLine";
 import { SketchRevolvePreview } from "@/components/SketchRevolvePreview";
 import { parseMeasurementInput } from "@/lib/measurementUnits";
 import { WORKPLANE_MAJOR_GRID_INTERVAL } from "@/lib/workplaneGrid";
@@ -26,6 +27,8 @@ type SketchWorkspaceProps = {
   profile: SketchProfile;
   operation?: SketchOperation;
   revolvePreviewPositions?: number[] | null;
+  lineWidth?: number | null;
+  onLineWidthChange?: (width: number | null) => void;
   referenceShapes: WorkplaneShape[];
   tool: SketchTool;
   activePointId: string | null;
@@ -469,6 +472,8 @@ export function SketchWorkspace({
   profile,
   operation = "extrude",
   revolvePreviewPositions = null,
+  lineWidth = null,
+  onLineWidthChange,
   referenceShapes,
   tool,
   activePointId,
@@ -787,7 +792,20 @@ export function SketchWorkspace({
   return (
     <main className="sketch-workspace-stage">
       <div className="sketch-mode-badge">{operation === "revolve" ? "Revolve sketch" : "Sketch view"}</div>
-      {operation === "revolve" ? <SketchRevolvePreview positions={revolvePreviewPositions} /> : null}
+      {operation === "revolve" ? <SketchRevolvePreview positions={revolvePreviewPositions} /> : (
+        <div style={{ position: "absolute", top: 16, right: 16, zIndex: 5, width: 220, padding: 12, borderRadius: 10, background: "#fff", color: "#17324d", border: "1px solid #cfdde8", boxShadow: "0 4px 14px rgba(0,0,0,.12)", fontSize: 14 }}>
+          <label style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 700 }}>
+            <input type="checkbox" checked={lineWidth !== null} onChange={(event) => onLineWidthChange?.(event.currentTarget.checked ? DEFAULT_LINE_WIDTH : null)} />
+            Line only (no fill)
+          </label>
+          {lineWidth !== null ? (
+            <label style={{ display: "block", marginTop: 10 }}>
+              Line width: {lineWidth} mm
+              <input type="range" min={1} max={10} step={0.5} value={lineWidth} style={{ width: "100%" }} onChange={(event) => onLineWidthChange?.(Number(event.currentTarget.value))} />
+            </label>
+          ) : null}
+        </div>
+      )}
       <div className="camera-controls sketch-camera-controls" aria-label="Sketch view controls">
         <button aria-label="Reset sketch view" onClick={() => { setZoom(1); setPan({ x: 0, z: 0 }); }}><Home size={28} /></button>
         <button aria-label="Zoom in" onClick={() => setZoom((value) => clamp(value * 1.25, 0.75, 6))}><Plus size={33} /></button>
@@ -907,8 +925,15 @@ export function SketchWorkspace({
             />
           ) : null}
           <g className="sketch-profile-fills" pointerEvents="none">
-            {paths.some((path) => path.closed) ? <path d={paths.filter((path) => path.closed).map(pathData).join(" ")} /> : null}
+            {lineWidth === null && paths.some((path) => path.closed) ? <path d={paths.filter((path) => path.closed).map(pathData).join(" ")} /> : null}
           </g>
+          {operation !== "revolve" && lineWidth !== null ? (
+            <g pointerEvents="none" opacity={0.4}>
+              {displayProfile.segments.map((segment) => (
+                <path key={segment.id} d={segmentData(segment, pointById)} style={{ fill: "none", stroke: "#d41721", strokeWidth: lineWidth, strokeLinecap: "round" }} />
+              ))}
+            </g>
+          ) : null}
           <g className="sketch-segments">
             {displayProfile.segments.map((segment) => (
               <path

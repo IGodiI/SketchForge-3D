@@ -553,6 +553,7 @@ async function serializeShapeNode(
     definition.sketchProfile = {
       points: sketchProfile.points,
       segments: sketchProfile.segments,
+      ...(sketchProfile.lineWidth ? { lineWidth: sketchProfile.lineWidth } : {}),
       ...(images.length ? { images } : {}),
     };
   }

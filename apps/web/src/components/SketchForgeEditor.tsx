@@ -97,6 +97,7 @@ import { importedShapeFromObj } from "@/lib/objImport";
 import { attachProjectAsset, dedupeProjectAssets, projectAssetFromBytes, sourceFormatForFileName } from "@/lib/projectAssets";
 import { findSketchOutlineIntersection } from "@/lib/sketchProfileValidation";
 import { addLineIntersectionPoints, splitSketchSegment } from "@/lib/sketchPointRefinement";
+import { buildSketchLineMesh } from "@/lib/sketchLine";
 import { buildSketchRevolveMesh, DEFAULT_SKETCH_REVOLVE_SETTINGS, normalizeSketchRevolveSettings, type SketchRevolveMesh } from "@/lib/sketchRevolve";
 import { exportSkfProject, SKF_MEDIA_TYPE } from "@/lib/skfProject";
 import { makeShapeFromAsset, sceneShape, toolbarShapeAssets, type ToolbarShapeAsset } from "@/lib/shapeCatalog";
@@ -260,6 +261,7 @@ function cloneSketchProfile(profile: SketchProfile): SketchProfile {
     })),
     segments: profile.segments.map((segment) => ({ ...segment })),
     images: (profile.images ?? []).map((image) => ({ ...image })),
+    lineWidth: profile.lineWidth,
   };
 }
 
@@ -612,6 +614,37 @@ async function cadShapeFromSketchProfile(profile: SketchProfile, height: number,
   const shape = shapeFromCadMesh(source, response.positions, response.normals, response.indices, response.brep);
   if (!shape) throw new Error("OpenCascade returned an empty sketch solid");
   return { ...shape, sketchProfile: cloneSketchProfile(profile), sketchOperation: "extrude" as const };
+}
+
+async function shapeFromLineSketch(profile: SketchProfile, lineWidth: number, height: number, existing?: WorkplaneShape | null) {
+  const mesh = buildSketchLineMesh(await getManifoldRuntime(), profile, lineWidth, height);
+  return canonicalizeShape({
+    id: existing?.id ?? createLocalId("sketch-line"),
+    name: existing?.name ?? "Sketch line",
+    kind: "mesh",
+    color: existing?.color ?? "#d41721",
+    hole: existing?.hole,
+    x: mesh.centerX,
+    z: mesh.centerZ,
+    elevation: 0,
+    size: Math.max(mesh.width, mesh.depth),
+    width: mesh.width,
+    depth: mesh.depth,
+    height,
+    rotation: 0,
+    importedMesh: {
+      positions: mesh.positions,
+      baseWidth: mesh.width,
+      baseDepth: mesh.depth,
+      baseHeight: height,
+      triangleCount: mesh.triangleCount,
+      sourceFormat: "json",
+    },
+    sketchProfile: cloneSketchProfile({ ...profile, lineWidth }),
+    sketchOperation: "extrude",
+    locked: existing?.locked ?? false,
+    hidden: existing?.hidden ?? false,
+  } satisfies WorkplaneShape);
 }
 
 async function shapeFromRevolvedSketchProfile(
@@ -5532,6 +5565,7 @@ export function SketchForgeEditor({
   const [sketchRevolveSettings, setSketchRevolveSettings] = useState<SketchRevolveSettings>(() => ({ ...DEFAULT_SKETCH_REVOLVE_SETTINGS }));
   const [sketchRevolvePreview, setSketchRevolvePreview] = useState<SketchRevolveMesh | null>(null);
   const sketchRevolvePreviewRequestRef = useRef(0);
+  const [sketchLineWidth, setSketchLineWidth] = useState<number | null>(null);
   const sketchRevolveUpdateRequestRef = useRef(new Map<string, number>());
   const sketchRevolveUpdateTimerRef = useRef(new Map<string, number>());
   const [sketchTool, setSketchTool] = useState<SketchTool>("line");
@@ -6380,6 +6414,7 @@ export function SketchForgeEditor({
     setSketchRevolvePreview(null);
     setSketchTool(profile?.segments.length ? "select" : "line");
     setSketchProfile(initial);
+    setSketchLineWidth(profile?.lineWidth ?? null);
     const initialHistory = [cloneSketchProfile(initial)];
     sketchHistoryRef.current = initialHistory;
     sketchHistoryIndexRef.current = 0;
@@ -6910,7 +6945,9 @@ export function SketchForgeEditor({
         resolved = await shapeFromRevolvedSketchProfile(sketchProfile, sketchRevolveSettings, existing);
       } else {
         setNotice("Building exact sketch geometry…");
-        const extrusion = await cadShapeFromSketchProfile(sketchProfile, height, existing);
+        const extrusion = sketchLineWidth
+          ? await shapeFromLineSketch(sketchProfile, sketchLineWidth, height, existing)
+          : await cadShapeFromSketchProfile({ ...sketchProfile, lineWidth: undefined }, height, existing);
         resolved = placeSketchExtrusion(extrusion, activeSketchWorkplane, existing);
       }
     } catch (error) {
@@ -6928,7 +6965,7 @@ export function SketchForgeEditor({
     setSketchRevolvePreview(null);
     setEditingSketchShapeId(null);
     setToolbarMode("geometry");
-  }, [activeSketchWorkplane, commitShapes, editingSketchShapeId, shapes, sketchOperation, sketchProfile, sketchRevolveSettings]);
+  }, [activeSketchWorkplane, commitShapes, editingSketchShapeId, shapes, sketchOperation, sketchProfile, sketchRevolveSettings, sketchLineWidth]);
 
   useEffect(() => {
     if (!projectId) {
@@ -9187,6 +9224,8 @@ export function SketchForgeEditor({
           <SketchWorkspace
             profile={sketchProfile}
             operation={sketchOperation}
+            lineWidth={sketchLineWidth}
+            onLineWidthChange={setSketchLineWidth}
             revolvePreviewPositions={sketchRevolvePreview?.positions ?? null}
             referenceShapes={sketchReferenceShapes.filter((shape) => shape.id !== editingSketchShapeId)}
             tool={sketchTool}

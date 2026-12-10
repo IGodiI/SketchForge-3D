@@ -134,6 +134,8 @@ export type SketchProfile = {
   points: SketchPoint[];
   segments: SketchSegment[];
   images?: SketchImage[];
+  /** Set = build only the drawn lines with this width (mm), without fill. */
+  lineWidth?: number;
 };
 
 export type SketchOperation = "extrude" | "revolve";
