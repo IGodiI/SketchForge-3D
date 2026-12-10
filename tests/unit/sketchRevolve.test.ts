@@ -41,13 +41,22 @@ describe("sketch revolve", () => {
     expect(Math.min(...mesh.positions.filter((_value, index) => index % 3 === 1))).toBeCloseTo(0, 6);
   });
 
-  it("requires a closed profile", () => {
+  it("closes an open line against the revolve axis", () => {
     const profile: SketchProfile = {
       points: [{ id: "a", x: -8, z: 0 }, { id: "b", x: -8, z: 20 }],
       segments: [{ id: "ab", startId: "a", endId: "b", kind: "line" }],
     };
+    const mesh = buildSketchRevolveMesh(runtime, profile, { sides: 24 });
+    expect(mesh.width).toBeCloseTo(16, 4);
+    expect(mesh.height).toBeCloseTo(20, 4);
+  });
+
+  it("rejects a flat open line", () => {
+    const profile: SketchProfile = {
+      points: [{ id: "a", x: -8, z: 5 }, { id: "b", x: -2, z: 5 }],
+      segments: [{ id: "ab", startId: "a", endId: "b", kind: "line" }],
+    };
     expect(sketchProfileToRevolvePolygons(profile)).toEqual([]);
-    expect(() => buildSketchRevolveMesh(runtime, profile, { sides: 24 })).toThrow("Draw at least one closed profile");
   });
 
   it("clips a closed profile at the revolve axis", () => {

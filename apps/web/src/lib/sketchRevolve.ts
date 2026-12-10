@@ -166,10 +166,22 @@ function compactPolygon(points: Point2[]) {
 
 export function sketchProfileToRevolvePolygons(profile: SketchProfile, settings?: Partial<SketchRevolveSettings>) {
   const normalized = normalizeSketchRevolveSettings(settings);
-  const paths = orderedPaths(profile).filter((path) => path.closed).flatMap((path) => {
+  const allPaths = orderedPaths(profile);
+  const closedPaths = allPaths.filter((path) => path.closed);
+  // Without a closed outline, treat each open line as half of a silhouette and
+  // close it against the revolve axis. Stray lines never alter closed outlines.
+  const usedPaths = closedPaths.length > 0 ? closedPaths : allPaths;
+  const paths = usedPaths.flatMap((path) => {
     const sampled = samplePath(path, normalized.quality);
+    if (!path.closed && sampled.length >= 2) {
+      sampled.push({ x: 0, z: sampled[sampled.length - 1].z }, { x: 0, z: sampled[0].z });
+    }
     const clipped = clipClosedPathToRevolveSide(sampled);
-    return clipped.length >= 3 ? [clipped] : [];
+    if (clipped.length < 3) return [];
+    // A horizontal or on-axis line encloses nothing.
+    const hasWidth = clipped.some((point) => point.x < -1e-6);
+    const hasHeight = clipped.some((point) => Math.abs(point.z - clipped[0].z) > 1e-6);
+    return hasWidth && hasHeight ? [clipped] : [];
   });
   if (paths.length === 0) return [];
   const maxZ = Math.max(...paths.flatMap((points) => points.map((point) => point.z)));
@@ -196,7 +208,7 @@ function dispose(value: unknown) {
 export function buildSketchRevolveMesh(runtime: ManifoldToplevel, profile: SketchProfile, requestedSettings?: Partial<SketchRevolveSettings>): SketchRevolveMesh {
   const settings = normalizeSketchRevolveSettings(requestedSettings);
   const polygons = sketchProfileToRevolvePolygons(profile, settings);
-  if (polygons.length === 0) throw new Error("Draw at least one closed profile on the left side of the revolve axis");
+  if (polygons.length === 0) throw new Error("Draw a profile with some height on the left side of the revolve axis");
   const disposable: unknown[] = [];
   try {
     const section = new runtime.CrossSection(polygons, "EvenOdd");
