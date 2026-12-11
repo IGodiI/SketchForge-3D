@@ -202,7 +202,13 @@ export type CadPrimitiveFrame = {
 export type WorkplaneShape = {
   id: string;
   /** On-screen surface pattern; not part of the printed geometry. */
-  texture?: "paint" | "wood" | "brick" | "stone" | "bark" | "water";
+  texture?: "paint" | "wood" | "brick" | "stone" | "bark" | "water" | "custom";
+  /** Millimetres covered by one repeat of the pattern. */
+  textureSize?: number;
+  /** Pattern rotation in degrees. */
+  textureAngle?: number;
+  /** Data URL of the picture used by the "custom" texture. */
+  textureImage?: string;
   /** Shapes with the same bundleId move together but keep their own colour and geometry. */
   bundleId?: string;
   /** 1 or unset = solid colour; lower values look like glass or water. Display only. */

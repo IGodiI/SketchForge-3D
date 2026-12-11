@@ -1,5 +1,6 @@
 "use client";
 
+import { setShowTextures, useShowTextures } from "@/lib/textureSettings";
 import { Box as BoxIcon, ChevronDown, Grid3X3, History, Palette, RotateCcw, Ruler, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -135,6 +136,7 @@ export function WorkspaceSettingsModal({
   onMakeDefault: () => void;
   onClose: () => void;
 }) {
+  const showTextures = useShowTextures();
   const [defaultSaved, setDefaultSaved] = useState(false);
   const [activeSection, setActiveSection] = useState<WorkspaceSettingsSection>("appearance");
   const [selectedShapeKind, setSelectedShapeKind] = useState<ShapeKind>(toolbarShapeAssets[0].kind);
@@ -346,6 +348,7 @@ export function WorkspaceSettingsModal({
                     onChange={(selectBeforeMove) => patchWorkspace({ selectBeforeMove })}
                   />
                   <WorkspaceToggle label="Show shadows" checked={workspace.showShadows} onChange={(showShadows) => patchWorkspace({ showShadows })} />
+                  <WorkspaceToggle label="Show textures (test feature)" checked={showTextures} onChange={setShowTextures} />
                   <WorkspaceToggle
                     label="Cruise when adding new shapes"
                     checked={workspace.cruiseShapes}

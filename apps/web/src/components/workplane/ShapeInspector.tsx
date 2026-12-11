@@ -1,6 +1,7 @@
 "use client";
 
-import { TEXTURES, textureCanvas, type TextureId } from "@/lib/textures";
+import { useShowTextures } from "@/lib/textureSettings";
+import { TEXTURES, readTextureFile, textureCanvas, type TextureId } from "@/lib/textures";
 import { ChevronDown, ChevronUp, LockKeyhole, LockKeyholeOpen, Split } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { ToolbarHideSelectedIcon } from "@/components/icons";
@@ -390,6 +391,8 @@ export function ShapeInspector({
   onSeparateParts?: () => void;
   onInteractionActiveChange?: (active: boolean) => void;
 }) {
+  const showTextures = useShowTextures();
+  const [textureError, setTextureError] = useState("");
   const solidColor = shape.color;
   const locked = Boolean(shape.locked);
   const properties = getShapeProperties(shape, onUpdate, workspace);
@@ -556,7 +559,7 @@ export function ShapeInspector({
         </div>
       ) : null}
 
-      {!shape.hole ? (
+      {showTextures && !shape.hole ? (
         <div className="property-card">
           <div className="property-list" style={{ paddingTop: 14 }}>
             <span className="range-property-name">Texture</span>
@@ -569,7 +572,7 @@ export function ShapeInspector({
                   aria-pressed={shape.texture === id}
                   onClick={() => onUpdate({
                     texture: id,
-                    ...(id ? { color: TEXTURES[id].color } : {}),
+                    ...(id ? { color: TEXTURES[id].color, textureImage: undefined } : {}),
                     ...(id === "water" ? { opacity: 0.7 } : shape.texture === "water" ? { opacity: 1 } : {}),
                   })}
                   style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: "inherit", fontSize: 12, fontWeight: 600 }}
@@ -589,6 +592,56 @@ export function ShapeInspector({
                 </button>
               ))}
             </div>
+            <label className="edit-sketch-button" style={{ display: "block", textAlign: "center", margin: "12px 0 0", cursor: "pointer" }}>
+              Add my texture
+              <input
+                type="file"
+                accept="image/png,image/jpeg"
+                disabled={locked}
+                style={{ display: "none" }}
+                onChange={(event) => {
+                  const input = event.currentTarget;
+                  const file = input.files?.[0];
+                  if (!file) return;
+                  readTextureFile(file)
+                    .then((textureImage) => { setTextureError(""); onUpdate({ texture: "custom", textureImage, color: "#ffffff" }); })
+                    .catch((error: Error) => setTextureError(error.message))
+                    .finally(() => { input.value = ""; });
+                }}
+              />
+            </label>
+            <p style={{ fontSize: 12, margin: "6px 0", color: textureError ? "#ff6b6b" : "inherit", opacity: textureError ? 1 : 0.7 }}>
+              {textureError || "PNG or JPG, square, 64-1024 px, up to 1 MB."}
+            </p>
+            {shape.texture ? (
+              <>
+                <RangeProperty
+                  label="Texture size"
+                  value={shape.textureSize ?? 20}
+                  min={2}
+                  max={60}
+                  step={1}
+                  workspace={workspace}
+                  disabled={locked}
+                  onChange={(textureSize) => onUpdate({ textureSize })}
+                  onInteractionActiveChange={onInteractionActiveChange}
+                />
+                <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                  {([["\u21ba Turn left", 45], ["Turn right \u21bb", -45]] as const).map(([text, step]) => (
+                    <button
+                      key={text}
+                      type="button"
+                      className="edit-sketch-button"
+                      style={{ flex: 1, margin: 0 }}
+                      disabled={locked}
+                      onClick={() => onUpdate({ textureAngle: ((shape.textureAngle ?? 0) + step + 360) % 360 })}
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null}
           </div>
         </div>
       ) : null}

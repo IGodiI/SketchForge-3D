@@ -62,27 +62,90 @@ export function textureCanvas(id: TextureId) {
   return canvas;
 }
 
-/** Projects the pattern from three sides, so it works on meshes without UV coordinates. */
-export function applyTexture(material: THREE.MeshStandardMaterial, id: TextureId) {
+const pictures = new Map<string, THREE.Texture>();
+export const TEXTURE_READY_EVENT = "sketchforge-texture-ready";
+
+function pictureTexture(dataUrl: string) {
+  let texture = pictures.get(dataUrl);
+  if (!texture) {
+    const image = new Image();
+    const created = new THREE.Texture(image);
+    // Mirrored repeat never shows a seam, whatever the picture is.
+    created.wrapS = created.wrapT = THREE.MirroredRepeatWrapping;
+    created.colorSpace = THREE.SRGBColorSpace;
+    image.onload = () => {
+      created.needsUpdate = true;
+      window.dispatchEvent(new Event(TEXTURE_READY_EVENT));
+    };
+    image.src = dataUrl;
+    pictures.set(dataUrl, created);
+    texture = created;
+  }
+  return texture;
+}
+
+function patternTexture(id: TextureId) {
   let texture = textures.get(id);
   if (!texture) {
     texture = new THREE.CanvasTexture(textureCanvas(id));
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     textures.set(id, texture);
   }
-  const map = { value: texture };
+  return texture;
+}
+
+/** Checks a picture chosen by the user and shrinks it to 256 x 256. */
+export async function readTextureFile(file: File): Promise<string> {
+  if (!["image/png", "image/jpeg"].includes(file.type)) throw new Error("Only PNG or JPG pictures.");
+  if (file.size > 1024 * 1024) throw new Error("The file must be smaller than 1 MB.");
+  const bitmap = await createImageBitmap(file);
+  if (bitmap.width !== bitmap.height || bitmap.width < 64 || bitmap.width > 1024) {
+    throw new Error(`The picture must be square, 64-1024 px. Yours is ${bitmap.width} x ${bitmap.height}.`);
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, 256, 256);
+  context.drawImage(bitmap, 0, 0, 256, 256);
+  return canvas.toDataURL("image/png");
+}
+
+/** Projects the pattern from three sides, so it works on meshes without UV coordinates. */
+export function applyTexture(
+  material: THREE.MeshStandardMaterial,
+  options: { id: TextureId | "custom"; image?: string; size?: number; angle?: number },
+) {
+  const { id, image, size = 20, angle = 0 } = options;
+  if (id === "custom" && !image) return;
+  const radians = (angle * Math.PI) / 180;
+  const uniforms = {
+    patternMap: { value: id === "custom" ? pictureTexture(image!) : patternTexture(id) },
+    patternSize: { value: size },
+    patternTurn: { value: new THREE.Vector2(Math.cos(radians), Math.sin(radians)) },
+    patternGain: { value: id === "custom" ? 1 : 1.15 },
+  };
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.patternMap = map;
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPatternPosition;\nvarying vec3 vPatternNormal;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPatternPosition = position * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));\nvPatternNormal = normal;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D patternMap;\nvarying vec3 vPatternPosition;\nvarying vec3 vPatternNormal;")
+      .replace("#include <common>", `#include <common>
+uniform sampler2D patternMap;
+uniform float patternSize;
+uniform vec2 patternTurn;
+uniform float patternGain;
+varying vec3 vPatternPosition;
+varying vec3 vPatternNormal;
+vec3 patternAt(vec2 p) {
+  return texture2D(patternMap, mat2(patternTurn.x, patternTurn.y, -patternTurn.y, patternTurn.x) * p).rgb;
+}`)
       .replace("#include <color_fragment>", `#include <color_fragment>
 vec3 sides = pow(abs(normalize(vPatternNormal)), vec3(4.0));
 sides /= sides.x + sides.y + sides.z;
-vec3 p = vPatternPosition / 20.0;
-diffuseColor.rgb *= (texture2D(patternMap, p.zy).r * sides.x + texture2D(patternMap, p.xz).r * sides.y + texture2D(patternMap, p.xy).r * sides.z) * 1.15;`);
+vec3 p = vPatternPosition / patternSize;
+diffuseColor.rgb *= (patternAt(p.zy) * sides.x + patternAt(p.xz) * sides.y + patternAt(p.xy) * sides.z) * patternGain;`);
   };
   material.customProgramCacheKey = () => "sketchforge-pattern";
 }

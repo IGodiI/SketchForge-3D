@@ -1,7 +1,7 @@
 "use client";
 
 import { expandBundles } from "@/lib/bundle";
-import { applyTexture } from "@/lib/textures";
+import { applyTexture, TEXTURE_READY_EVENT } from "@/lib/textures";
 import { ChevronLeft, ChevronRight, Home, Minus, MousePointer2, PanelsTopLeft, Plus, Ruler, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type DragEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type SetStateAction, type WheelEvent as ReactWheelEvent } from "react";
 import * as THREE from "three";
@@ -957,7 +957,7 @@ function shapeMaterialSignature(shape: WorkplaneShape): string {
     color: shape.color,
     hole: Boolean(shape.hole),
     opacity: shape.opacity ?? 1,
-    texture: shape.texture ?? "",
+    texture: [shape.texture, shape.textureSize, shape.textureAngle, shape.textureImage],
     imagePlate: shapeResourceId(shape.imagePlate),
     imageData: shape.imagePlate?.dataUrl ?? "",
     sourceFormat: shape.importedMesh?.sourceFormat ?? "",
@@ -2431,6 +2431,11 @@ export function WorkplaneViewport({
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const threeRef = useRef<ThreeState | null>(null);
+  useEffect(() => {
+    const redraw = () => { if (threeRef.current) threeRef.current.needsRender = true; };
+    window.addEventListener(TEXTURE_READY_EVENT, redraw);
+    return () => window.removeEventListener(TEXTURE_READY_EVENT, redraw);
+  }, []);
   const shapesRef = useRef(shapes);
   const alignReferenceShapesRef = useRef(alignReferenceShapes);
   const mirrorReferenceShapesRef = useRef(mirrorReferenceShapes);
@@ -5603,15 +5608,21 @@ function rebuildWorkplane(
         transparent: true,
         opacity: muted ? (theme === "dark" ? 0.17 : 0.22) : palette.surface.opacity,
         roughness: 0.92,
-        side: THREE.DoubleSide,
-        // The see-through platform must not hide glass shapes when viewed from below.
+        side: THREE.FrontSide,
+        // The see-through platform must not hide glass shapes.
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: 1,
         polygonOffsetUnits: 1,
       }),
     );
+    // Seen from above the platform is drawn before shapes; from below, after them, so it dims them.
     surface.renderOrder = -1;
+    const underside = new THREE.Mesh(surface.geometry, surface.material.clone());
+    underside.material.side = THREE.BackSide;
+    underside.renderOrder = 0.5;
+    underside.rotation.x = -Math.PI / 2;
+    group.add(underside);
     surface.name = muted ? "WorkplaneBaseReference" : "WorkplaneBase";
     surface.rotation.x = -Math.PI / 2;
     surface.receiveShadow = workspace.showShadows && !muted;
@@ -7246,7 +7257,7 @@ function sharedShapeMaterial(shape: WorkplaneShape) {
   const transparent = Boolean(shape.hole) || opacity < 1;
   const texture = shape.hole ? undefined : shape.texture;
   const key = JSON.stringify({
-    texture: texture ?? "",
+    texture: texture ? [texture, shape.textureSize, shape.textureAngle, shape.textureImage] : "",
     color: shape.hole ? "#b7c0c9" : shape.color,
     transparent,
     opacity,
@@ -7271,7 +7282,14 @@ function sharedShapeMaterial(shape: WorkplaneShape) {
   });
   material.userData.cached = true;
   material.userData.sharedShapeMaterialKey = key;
-  if (texture) applyTexture(material, texture);
+  if (texture) applyTexture(material, { id: texture, image: shape.textureImage, size: shape.textureSize, angle: shape.textureAngle });
+  if (!shape.hole && opacity < 1) {
+    // From above, glass lets the grid show through. From below it must write depth,
+    // so the platform dims it everywhere except on its contact patch.
+    material.onBeforeRender = (_renderer, _scene, camera) => {
+      material.depthWrite = camera.position.y < 0;
+    };
+  }
   sharedShapeMaterialCache.set(key, { material, users: 0 });
   return material;
 }
