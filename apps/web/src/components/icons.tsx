@@ -182,3 +182,31 @@ export function ToolbarWorkplaneIcon() {
 export function ToolbarDropToWorkplaneIcon() {
   return <ToolbarCommandImage file="toolbar-drop-workplane.png" className="toolbar-user-art-icon" />;
 }
+
+export function UnionShapesIcon() {
+  return (
+    <svg className="combine-icon" viewBox="0 0 48 48" width="32" height="32" aria-hidden="true" fill="currentColor" fillOpacity="0.3" stroke="currentColor" strokeWidth="3" strokeLinejoin="round">
+      <path d="M17 7 L25 21 A12 12 0 1 1 19 36 L5 36 Z" />
+    </svg>
+  );
+}
+
+export function SplitShapesIcon() {
+  return (
+    <svg className="combine-icon" viewBox="0 0 48 48" width="32" height="32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 5 L21 21 L3 21 Z" fill="currentColor" fillOpacity="0.3" />
+      <circle cx="35" cy="35" r="9" fill="currentColor" fillOpacity="0.3" />
+      <path d="M29 19 L35 13 M24 14 L26 8 M34 24 L41 22" />
+    </svg>
+  );
+}
+
+export function BundleShapesIcon() {
+  return (
+    <svg className="combine-icon" viewBox="0 0 48 48" width="32" height="32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round">
+      <rect x="3" y="7" width="42" height="34" rx="9" />
+      <path d="M16 16 L23 31 L9 31 Z" fill="currentColor" fillOpacity="0.3" />
+      <circle cx="33" cy="24" r="7" fill="currentColor" fillOpacity="0.3" />
+    </svg>
+  );
+}

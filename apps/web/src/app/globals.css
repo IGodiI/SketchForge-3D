@@ -8678,3 +8678,7 @@ html[data-theme="dark"] .nameplate-fillet-coachmark {
     animation: none;
   }
 }
+
+.toolbar-icon:disabled .combine-icon {
+  opacity: 0.3;
+}

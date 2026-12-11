@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, Hexagon as HexagonIcon, Square as SquareIcon, Triangle as TriangleIcon, Link2 as BundleIcon, X } from "lucide-react";
+import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, Hexagon as HexagonIcon, Square as SquareIcon, Triangle as TriangleIcon, X } from "lucide-react";
 import type manifoldModule from "manifold-3d";
 import type { ManifoldToplevel } from "manifold-3d";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -30,7 +30,6 @@ import {
   ToolbarDuplicateIcon,
   ToolbarDropToWorkplaneIcon,
   ToolbarExportIcon,
-  ToolbarGroupIcon,
   ToolbarHideSelectedIcon,
   ToolbarHomeIcon,
   ToolbarImportIcon,
@@ -43,7 +42,9 @@ import {
   ToolbarSettingsIcon,
   ToolbarShapeAddIcon,
   ToolbarTrashIcon,
-  ToolbarUngroupIcon,
+  UnionShapesIcon,
+  SplitShapesIcon,
+  BundleShapesIcon,
   ToolbarUndoIcon,
   ToolbarVectorExportIcon,
 } from "./icons";
@@ -9775,10 +9776,9 @@ function SecondaryToolbar({
     },
   ];
   const combineTools = [
-    { label: "Union group (Ctrl+G)", icon: ToolbarGroupIcon, action: onGroup, enabled: canGroup },
-    { label: "Bundle group (Ctrl+B)", icon: BundleIcon, action: onBundle, enabled: canGroup },
-    { label: "Ungroup", icon: ToolbarUngroupIcon, action: onUngroup, enabled: canUngroup },
-    { label: "Boolean Intersection", icon: ToolbarIntersectionIcon, action: onIntersect, enabled: canIntersect },
+    { label: "Union group (Ctrl+G)", icon: UnionShapesIcon, action: onGroup, enabled: canGroup },
+    { label: "Ungroup (Ctrl+Shift+G)", icon: SplitShapesIcon, action: onUngroup, enabled: canUngroup },
+    { label: "Bundle group (Ctrl+B)", icon: BundleShapesIcon, action: onBundle, enabled: canGroup },
   ];
   const modifyTools = [
     { label: "Align", icon: ToolbarAlignIcon, action: onAlign, enabled: canAlign, active: alignMode },

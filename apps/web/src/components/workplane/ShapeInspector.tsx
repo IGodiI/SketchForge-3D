@@ -556,21 +556,21 @@ export function ShapeInspector({
       ) : null}
 
       {!shape.hole ? (
-        <label style={{ display: "block", margin: "10px 0", fontSize: 14 }}>
-          Transparency: {Math.round((1 - (shape.opacity ?? 1)) * 100)}%
-          <input
-            type="range"
-            min={0}
-            max={80}
-            step={5}
-            style={{ width: "100%" }}
-            disabled={locked}
-            value={Math.round((1 - (shape.opacity ?? 1)) * 100)}
-            onPointerDown={() => onInteractionActiveChange?.(true)}
-            onPointerUp={() => onInteractionActiveChange?.(false)}
-            onChange={(event) => onUpdate({ opacity: 1 - Number(event.currentTarget.value) / 100 })}
-          />
-        </label>
+        <div className="property-card">
+          <div className="property-list" style={{ paddingTop: 14 }}>
+            <RangeProperty
+              label="Transparency (%)"
+              value={Math.round((1 - (shape.opacity ?? 1)) * 100)}
+              min={0}
+              max={80}
+              step={5}
+              workspace={workspace}
+              disabled={locked}
+              onChange={(percent) => onUpdate({ opacity: 1 - percent / 100 })}
+              onInteractionActiveChange={onInteractionActiveChange}
+            />
+          </div>
+        </div>
       ) : null}
 
       {shape.sketchProfile && onEditSketch ? (
