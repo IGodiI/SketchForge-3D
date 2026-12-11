@@ -201,6 +201,10 @@ export type CadPrimitiveFrame = {
 
 export type WorkplaneShape = {
   id: string;
+  /** Shapes with the same bundleId move together but keep their own colour and geometry. */
+  bundleId?: string;
+  /** 1 or unset = solid colour; lower values look like glass or water. Display only. */
+  opacity?: number;
   name: string;
   kind: ShapeKind;
   color: string;

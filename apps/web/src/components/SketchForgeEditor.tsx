@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, Hexagon as HexagonIcon, Square as SquareIcon, Triangle as TriangleIcon, X } from "lucide-react";
+import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, Hexagon as HexagonIcon, Square as SquareIcon, Triangle as TriangleIcon, Link2 as BundleIcon, X } from "lucide-react";
 import type manifoldModule from "manifold-3d";
 import type { ManifoldToplevel } from "manifold-3d";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -97,6 +97,7 @@ import { importedShapeFromObj } from "@/lib/objImport";
 import { attachProjectAsset, dedupeProjectAssets, projectAssetFromBytes, sourceFormatForFileName } from "@/lib/projectAssets";
 import { findSketchOutlineIntersection } from "@/lib/sketchProfileValidation";
 import { addLineIntersectionPoints, splitSketchSegment } from "@/lib/sketchPointRefinement";
+import { expandBundles, renewBundleIds } from "@/lib/bundle";
 import { buildSketchLineMesh } from "@/lib/sketchLine";
 import { buildSketchRevolveMesh, DEFAULT_SKETCH_REVOLVE_SETTINGS, normalizeSketchRevolveSettings, type SketchRevolveMesh } from "@/lib/sketchRevolve";
 import { exportSkfProject, SKF_MEDIA_TYPE } from "@/lib/skfProject";
@@ -7182,7 +7183,7 @@ export function SketchForgeEditor({
       setNotice("Select a shape first");
       return;
     }
-    const duplicates = selectedShapes.map((shape) => cloneWorkplaneShapeTreeWithFreshIds(shape, "copy"));
+    const duplicates = renewBundleIds(selectedShapes.map((shape) => cloneWorkplaneShapeTreeWithFreshIds(shape, "copy")), createLocalId);
     commitShapes([...shapes, ...duplicates], duplicates.map((shape) => shape.id), `Duplicated ${duplicates.length} shape${duplicates.length === 1 ? "" : "s"}`);
   }, [commitShapes, hasSelection, selectedShapes, shapes]);
 
@@ -7212,7 +7213,7 @@ export function SketchForgeEditor({
     if (serializeShapesForSync(sourceClipboard) !== serializeShapesForSync(clipboard)) {
       setClipboard(sourceClipboard);
     }
-    const pasted = sourceClipboard.map((shape) => {
+    const pasted = renewBundleIds(sourceClipboard, createLocalId).map((shape) => {
       const pastedShape = cloneWorkplaneShapeTreeWithFreshIds(shape, "paste");
       return {
         ...pastedShape,
@@ -7970,7 +7971,22 @@ export function SketchForgeEditor({
     commitShapes([...remainingShapes, intersection], intersection.id, `Intersected ${groupable.length} shapes`);
   }, [commitShapes, selectedShapes]);
 
+  const bundleSelected = useCallback(() => {
+    if (selectedShapes.length < 2) {
+      setNotice("Select at least two shapes to bundle");
+      return;
+    }
+    const bundleId = createLocalId("bundle");
+    const ids = selectedShapes.map((shape) => shape.id);
+    commitShapes(shapes.map((shape) => (ids.includes(shape.id) ? { ...shape, bundleId } : shape)), ids, "Bundle group created");
+  }, [commitShapes, selectedShapes, shapes]);
+
   const ungroupSelected = useCallback(() => {
+    if (selectedShapes.some((shape) => shape.bundleId)) {
+      const ids = selectedShapes.map((shape) => shape.id);
+      commitShapes(shapes.map((shape) => (ids.includes(shape.id) ? { ...shape, bundleId: undefined } : shape)), ids, "Bundle removed");
+      return;
+    }
     const groups = selectedShapes.filter((shape) => shape.groupedShapes?.length);
     if (groups.length === 0) {
       setNotice("Select a group first");
@@ -8898,7 +8914,10 @@ export function SketchForgeEditor({
   );
 
   const selectShape = useCallback((id: string | string[] | null, mode: "replace" | "toggle" = "replace") => {
+    const members = id ? expandBundles(shapesRef.current, Array.isArray(id) ? id : [id]) : [];
+    const picked = members.length > 1 && !Array.isArray(id) ? members : Array.isArray(id) ? members : id;
     setSelectedIds((current) => {
+      const id = picked;
       if (Array.isArray(id)) {
         const unique = id.filter((entry, index) => id.indexOf(entry) === index);
         return mode === "toggle" ? unique.reduce((next, entry) => (next.includes(entry) ? next.filter((selected) => selected !== entry) : [...next, entry]), current) : unique;
@@ -8989,6 +9008,12 @@ export function SketchForgeEditor({
         } else if (shortcut && key === "y") {
           event.preventDefault();
           sketchRedo();
+        } else if (!shortcut && !event.altKey && ["1", "2", "3"].includes(key)) {
+          const pointId = sketchSelection?.kind === "point" ? sketchSelection.id : sketchActivePointId;
+          if (pointId) {
+            event.preventDefault();
+            setSketchPointMode(pointId, (["corner", "smooth", "split"] as const)[Number(key) - 1]);
+          }
         } else if (!shortcut && !event.altKey && (event.code === "KeyR" || key === "r")) {
           event.preventDefault();
           rotateSelectedClosedSketch45();
@@ -9058,6 +9083,18 @@ export function SketchForgeEditor({
         return;
       }
 
+      if (shortcut && event.code === "KeyB") {
+        event.preventDefault();
+        bundleSelected();
+        return;
+      }
+
+      if (shortcut && event.code === "KeyI") {
+        event.preventDefault();
+        void intersectSelected();
+        return;
+      }
+
       if (shortcut && key === "g") {
         event.preventDefault();
         if (event.shiftKey) {
@@ -9106,6 +9143,9 @@ export function SketchForgeEditor({
       } else if (key === "m") {
         event.preventDefault();
         toggleMirrorMode();
+      } else if (event.code === "KeyL" && !event.altKey) {
+        event.preventDefault();
+        toggleAlignMode();
       }
     };
 
@@ -9141,6 +9181,11 @@ export function SketchForgeEditor({
     toolbarMode,
     undo,
     ungroupSelected,
+    bundleSelected,
+    intersectSelected,
+    toggleAlignMode,
+    setSketchPointMode,
+    sketchActivePointId,
   ]);
 
   return (
@@ -9160,7 +9205,7 @@ export function SketchForgeEditor({
         canRedo={!projectInteractionActive && historyIndex < history.length - 1}
         canGroup={selectedShapes.length > 1 && selectedShapes.every((shape) => !shape.locked)}
         canIntersect={selectedShapes.some((shape) => !shape.locked && !shape.hole) && selectedShapes.some((shape) => !shape.locked && Boolean(shape.hole))}
-        canUngroup={selectedShapes.some((shape) => Boolean(shape.groupedShapes?.length))}
+        canUngroup={selectedShapes.some((shape) => Boolean(shape.bundleId)) || selectedShapes.some((shape) => Boolean(shape.groupedShapes?.length))}
         hasClipboard={clipboard.length > 0 || systemClipboardSupported}
         hasSelection={hasSelection}
         hiddenShapeCount={shapes.filter((shape) => shape.hidden).length}
@@ -9199,6 +9244,7 @@ export function SketchForgeEditor({
         onDuplicate={duplicateSelected}
         onDropToWorkplane={dropSelectedToWorkplane}
         onGroup={groupSelected}
+        onBundle={bundleSelected}
         onIntersect={intersectSelected}
         onFillet={() => edgeModifier?.kind === "fillet" ? cancelEdgeModifier() : startEdgeModifier("fillet")}
         onMirror={toggleMirrorMode}
@@ -9506,6 +9552,7 @@ function SecondaryToolbar({
   onDuplicate,
   onDropToWorkplane,
   onGroup,
+  onBundle,
   onIntersect,
   onFillet,
   onMirror,
@@ -9561,6 +9608,7 @@ function SecondaryToolbar({
   onDuplicate: () => void;
   onDropToWorkplane: () => void;
   onGroup: () => void;
+  onBundle: () => void;
   onIntersect: () => void;
   onFillet: () => void;
   onMirror: () => void;
@@ -9727,7 +9775,8 @@ function SecondaryToolbar({
     },
   ];
   const combineTools = [
-    { label: "Group", icon: ToolbarGroupIcon, action: onGroup, enabled: canGroup },
+    { label: "Union group (Ctrl+G)", icon: ToolbarGroupIcon, action: onGroup, enabled: canGroup },
+    { label: "Bundle group (Ctrl+B)", icon: BundleIcon, action: onBundle, enabled: canGroup },
     { label: "Ungroup", icon: ToolbarUngroupIcon, action: onUngroup, enabled: canUngroup },
     { label: "Boolean Intersection", icon: ToolbarIntersectionIcon, action: onIntersect, enabled: canIntersect },
   ];

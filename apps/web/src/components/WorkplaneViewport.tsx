@@ -1,5 +1,6 @@
 "use client";
 
+import { expandBundles } from "@/lib/bundle";
 import { ChevronLeft, ChevronRight, Home, Minus, MousePointer2, PanelsTopLeft, Plus, Ruler, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type DragEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type SetStateAction, type WheelEvent as ReactWheelEvent } from "react";
 import * as THREE from "three";
@@ -954,6 +955,7 @@ function shapeMaterialSignature(shape: WorkplaneShape): string {
   return JSON.stringify({
     color: shape.color,
     hole: Boolean(shape.hole),
+    opacity: shape.opacity ?? 1,
     imagePlate: shapeResourceId(shape.imagePlate),
     imageData: shape.imagePlate?.dataUrl ?? "",
     sourceFormat: shape.importedMesh?.sourceFormat ?? "",
@@ -4414,7 +4416,7 @@ export function WorkplaneViewport({
         return;
       }
       event.currentTarget.setPointerCapture(event.pointerId);
-      const dragIds = alreadySelected && selectedIdsSnapshot.length > 1 ? selectedIdsSnapshot : [id];
+      const dragIds = alreadySelected && selectedIdsSnapshot.length > 1 ? selectedIdsSnapshot : expandBundles(shapesRef.current, [id]);
       const items = dragIds
         .map<DragItem | null>((dragId) => {
           const dragShape = shapesRef.current.find((entry) => entry.id === dragId);
@@ -5022,6 +5024,9 @@ export function WorkplaneViewport({
         if (!event.shiftKey || !setPlacementWorkplaneAtSelection()) {
           togglePlacementWorkplane();
         }
+      } else if (event.code === "KeyR" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        toggleRulerTools();
       } else if (key === "f" || event.key === "Home") {
         event.preventDefault();
         resetView();
@@ -5039,7 +5044,7 @@ export function WorkplaneViewport({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onWorkplaneModeChange, resetView, rulerToolsOpen, setPlacementWorkplaneAtSelection, setRulerActive, setViewCubeFace, togglePlacementWorkplane, toggleProjection, zoomCamera]);
+  }, [onWorkplaneModeChange, resetView, toggleRulerTools, rulerToolsOpen, setPlacementWorkplaneAtSelection, setRulerActive, setViewCubeFace, togglePlacementWorkplane, toggleProjection, zoomCamera]);
 
   return (
     <main className={`workplane-stage ${challengeTutorial ? `key-tag-tutorial-active ${challengeTutorialCollapsed ? "key-tag-tutorial-collapsed" : ""}` : ""}`}>
@@ -7232,10 +7237,12 @@ function releaseSharedShapeGeometry(mesh: THREE.Mesh | THREE.LineSegments) {
 }
 
 function sharedShapeMaterial(shape: WorkplaneShape) {
+  const opacity = shape.hole ? (shape.importedMesh ? 0.34 : 0.52) : shape.opacity ?? 1;
+  const transparent = Boolean(shape.hole) || opacity < 1;
   const key = JSON.stringify({
     color: shape.hole ? "#b7c0c9" : shape.color,
-    transparent: Boolean(shape.hole),
-    opacity: shape.hole ? (shape.importedMesh ? 0.34 : 0.52) : 1,
+    transparent,
+    opacity,
     roughness: shape.hole ? 0.88 : 0.57,
     side: "double",
   });
@@ -7247,8 +7254,10 @@ function sharedShapeMaterial(shape: WorkplaneShape) {
   }
   const material = new THREE.MeshStandardMaterial({
     color: shape.hole ? "#b7c0c9" : shape.color,
-    transparent: Boolean(shape.hole),
-    opacity: shape.hole ? (shape.importedMesh ? 0.34 : 0.52) : 1,
+    transparent,
+    opacity,
+    // Glass must not hide what is behind it.
+    depthWrite: shape.hole || opacity >= 1,
     roughness: shape.hole ? 0.88 : 0.57,
     metalness: 0.02,
     side: THREE.DoubleSide,
