@@ -201,6 +201,8 @@ export type CadPrimitiveFrame = {
 
 export type WorkplaneShape = {
   id: string;
+  /** On-screen surface pattern; not part of the printed geometry. */
+  texture?: "paint" | "wood" | "brick" | "stone" | "bark" | "water";
   /** Shapes with the same bundleId move together but keep their own colour and geometry. */
   bundleId?: string;
   /** 1 or unset = solid colour; lower values look like glass or water. Display only. */

@@ -1,6 +1,7 @@
 "use client";
 
 import { expandBundles } from "@/lib/bundle";
+import { applyTexture } from "@/lib/textures";
 import { ChevronLeft, ChevronRight, Home, Minus, MousePointer2, PanelsTopLeft, Plus, Ruler, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type DragEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type SetStateAction, type WheelEvent as ReactWheelEvent } from "react";
 import * as THREE from "three";
@@ -956,6 +957,7 @@ function shapeMaterialSignature(shape: WorkplaneShape): string {
     color: shape.color,
     hole: Boolean(shape.hole),
     opacity: shape.opacity ?? 1,
+    texture: shape.texture ?? "",
     imagePlate: shapeResourceId(shape.imagePlate),
     imageData: shape.imagePlate?.dataUrl ?? "",
     sourceFormat: shape.importedMesh?.sourceFormat ?? "",
@@ -5602,11 +5604,14 @@ function rebuildWorkplane(
         opacity: muted ? (theme === "dark" ? 0.17 : 0.22) : palette.surface.opacity,
         roughness: 0.92,
         side: THREE.DoubleSide,
+        // The see-through platform must not hide glass shapes when viewed from below.
+        depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: 1,
         polygonOffsetUnits: 1,
       }),
     );
+    surface.renderOrder = -1;
     surface.name = muted ? "WorkplaneBaseReference" : "WorkplaneBase";
     surface.rotation.x = -Math.PI / 2;
     surface.receiveShadow = workspace.showShadows && !muted;
@@ -7239,7 +7244,9 @@ function releaseSharedShapeGeometry(mesh: THREE.Mesh | THREE.LineSegments) {
 function sharedShapeMaterial(shape: WorkplaneShape) {
   const opacity = shape.hole ? (shape.importedMesh ? 0.34 : 0.52) : shape.opacity ?? 1;
   const transparent = Boolean(shape.hole) || opacity < 1;
+  const texture = shape.hole ? undefined : shape.texture;
   const key = JSON.stringify({
+    texture: texture ?? "",
     color: shape.hole ? "#b7c0c9" : shape.color,
     transparent,
     opacity,
@@ -7264,6 +7271,7 @@ function sharedShapeMaterial(shape: WorkplaneShape) {
   });
   material.userData.cached = true;
   material.userData.sharedShapeMaterialKey = key;
+  if (texture) applyTexture(material, texture);
   sharedShapeMaterialCache.set(key, { material, users: 0 });
   return material;
 }

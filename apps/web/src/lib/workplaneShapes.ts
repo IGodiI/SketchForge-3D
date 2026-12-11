@@ -300,6 +300,7 @@ export function workplaneShapesEqual(a: WorkplaneShape, b: WorkplaneShape) {
     a.groupOperation === b.groupOperation &&
     a.bundleId === b.bundleId &&
     a.opacity === b.opacity &&
+    a.texture === b.texture &&
     a.locked === b.locked &&
     a.hidden === b.hidden
   );

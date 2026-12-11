@@ -1,5 +1,6 @@
 "use client";
 
+import { TEXTURES, textureCanvas, type TextureId } from "@/lib/textures";
 import { ChevronDown, ChevronUp, LockKeyhole, LockKeyholeOpen, Split } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { ToolbarHideSelectedIcon } from "@/components/icons";
@@ -551,6 +552,43 @@ export function ShapeInspector({
               />
               <span>Custom</span>
             </label>
+          </div>
+        </div>
+      ) : null}
+
+      {!shape.hole ? (
+        <div className="property-card">
+          <div className="property-list" style={{ paddingTop: 14 }}>
+            <span className="range-property-name">Texture</span>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginTop: 8 }}>
+              {([undefined, ...Object.keys(TEXTURES)] as (TextureId | undefined)[]).map((id) => (
+                <button
+                  key={id ?? "none"}
+                  type="button"
+                  disabled={locked}
+                  aria-pressed={shape.texture === id}
+                  onClick={() => onUpdate({
+                    texture: id,
+                    ...(id ? { color: TEXTURES[id].color } : {}),
+                    ...(id === "water" ? { opacity: 0.7 } : shape.texture === "water" ? { opacity: 1 } : {}),
+                  })}
+                  style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: "inherit", fontSize: 12, fontWeight: 600 }}
+                >
+                  <span
+                    style={{
+                      display: "block",
+                      height: 42,
+                      borderRadius: 8,
+                      border: shape.texture === id ? "3px solid #6cb2ff" : "3px solid transparent",
+                      backgroundColor: id ? TEXTURES[id].color : shape.color,
+                      backgroundImage: id ? `url(${textureCanvas(id).toDataURL()})` : undefined,
+                      backgroundBlendMode: "multiply",
+                    }}
+                  />
+                  {id ? TEXTURES[id].name : "None"}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       ) : null}
