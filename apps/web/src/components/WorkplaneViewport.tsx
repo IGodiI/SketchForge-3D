@@ -1,5 +1,6 @@
 "use client";
 
+import { withCyrillic } from "@/lib/fontFallback";
 import { expandBundles } from "@/lib/bundle";
 import { applyTexture, TEXTURE_READY_EVENT } from "@/lib/textures";
 import { ChevronLeft, ChevronRight, Home, Minus, MousePointer2, PanelsTopLeft, Plus, Ruler, X } from "lucide-react";
@@ -124,13 +125,13 @@ const SHAPE_KINDS = new Set<ShapeAsset["kind"]>([
 ]);
 const fontLoader = new FontLoader();
 const textFonts: Record<string, Font> = {
-  Multilanguage: fontLoader.parse(helvetikerBoldFontJson as FontData),
+  Multilanguage: fontLoader.parse(withCyrillic(helvetikerBoldFontJson, droidSansBoldFontJson)),
   Sans: fontLoader.parse(droidSansBoldFontJson as FontData),
   Serif: fontLoader.parse(droidSerifBoldFontJson as FontData),
-  Script: fontLoader.parse(gentilisBoldFontJson as FontData),
+  Script: fontLoader.parse(withCyrillic(gentilisBoldFontJson, droidSansBoldFontJson)),
   Monospace: fontLoader.parse(droidMonoFontJson as FontData),
-  Rounded: fontLoader.parse(optimerBoldFontJson as FontData),
-  Stencil: fontLoader.parse(helvetikerBoldFontJson as FontData),
+  Rounded: fontLoader.parse(withCyrillic(optimerBoldFontJson, droidSansBoldFontJson)),
+  Stencil: fontLoader.parse(withCyrillic(helvetikerBoldFontJson, droidSansBoldFontJson)),
 };
 const importedGeometryCache = new WeakMap<
   NonNullable<WorkplaneShape["importedMesh"]>,
@@ -957,7 +958,7 @@ function shapeMaterialSignature(shape: WorkplaneShape): string {
     color: shape.color,
     hole: Boolean(shape.hole),
     opacity: shape.opacity ?? 1,
-    texture: [shape.texture, shape.textureSize, shape.textureAngle, shape.textureImage],
+    texture: [shape.texture, shape.textureSize, shape.textureAngle, shape.textureImage, shape.textureOffsetX, shape.textureOffsetY, shape.textureTiling],
     imagePlate: shapeResourceId(shape.imagePlate),
     imageData: shape.imagePlate?.dataUrl ?? "",
     sourceFormat: shape.importedMesh?.sourceFormat ?? "",
@@ -7257,7 +7258,7 @@ function sharedShapeMaterial(shape: WorkplaneShape) {
   const transparent = Boolean(shape.hole) || opacity < 1;
   const texture = shape.hole ? undefined : shape.texture;
   const key = JSON.stringify({
-    texture: texture ? [texture, shape.textureSize, shape.textureAngle, shape.textureImage] : "",
+    texture: texture ? [texture, shape.textureSize, shape.textureAngle, shape.textureImage, shape.textureOffsetX, shape.textureOffsetY, shape.textureTiling] : "",
     color: shape.hole ? "#b7c0c9" : shape.color,
     transparent,
     opacity,
@@ -7282,7 +7283,7 @@ function sharedShapeMaterial(shape: WorkplaneShape) {
   });
   material.userData.cached = true;
   material.userData.sharedShapeMaterialKey = key;
-  if (texture) applyTexture(material, { id: texture, image: shape.textureImage, size: shape.textureSize, angle: shape.textureAngle });
+  if (texture) applyTexture(material, { id: texture, image: shape.textureImage, size: shape.textureSize, angle: shape.textureAngle, offsetX: shape.textureOffsetX, offsetY: shape.textureOffsetY, tiling: shape.textureTiling });
   if (!shape.hole && opacity < 1) {
     // From above, glass lets the grid show through. From below it must write depth,
     // so the platform dims it everywhere except on its contact patch.

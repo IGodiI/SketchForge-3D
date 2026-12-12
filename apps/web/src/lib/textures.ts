@@ -40,7 +40,6 @@ export const TEXTURES = {
 export type TextureId = keyof typeof TEXTURES;
 
 const canvases = new Map<TextureId, HTMLCanvasElement>();
-const textures = new Map<TextureId, THREE.CanvasTexture>();
 
 export function textureCanvas(id: TextureId) {
   let canvas = canvases.get(id);
@@ -64,32 +63,38 @@ export function textureCanvas(id: TextureId) {
 
 const pictures = new Map<string, THREE.Texture>();
 export const TEXTURE_READY_EVENT = "sketchforge-texture-ready";
+export type TextureTiling = "repeat" | "mirror";
 
-function pictureTexture(dataUrl: string) {
-  let texture = pictures.get(dataUrl);
+function wrapping(tiling: TextureTiling) {
+  return tiling === "mirror" ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
+}
+
+function pictureTexture(dataUrl: string, tiling: TextureTiling) {
+  const key = `${tiling}|${dataUrl}`;
+  let texture = pictures.get(key);
   if (!texture) {
     const image = new Image();
     const created = new THREE.Texture(image);
-    // Mirrored repeat never shows a seam, whatever the picture is.
-    created.wrapS = created.wrapT = THREE.MirroredRepeatWrapping;
+    created.wrapS = created.wrapT = wrapping(tiling);
     created.colorSpace = THREE.SRGBColorSpace;
     image.onload = () => {
       created.needsUpdate = true;
       window.dispatchEvent(new Event(TEXTURE_READY_EVENT));
     };
     image.src = dataUrl;
-    pictures.set(dataUrl, created);
+    pictures.set(key, created);
     texture = created;
   }
   return texture;
 }
 
-function patternTexture(id: TextureId) {
-  let texture = textures.get(id);
+function patternTexture(id: TextureId, tiling: TextureTiling) {
+  const key = `${id}|${tiling}`;
+  let texture = pictures.get(key);
   if (!texture) {
     texture = new THREE.CanvasTexture(textureCanvas(id));
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    textures.set(id, texture);
+    texture.wrapS = texture.wrapT = wrapping(tiling);
+    pictures.set(key, texture);
   }
   return texture;
 }
@@ -114,13 +119,16 @@ export async function readTextureFile(file: File): Promise<string> {
 /** Projects the pattern from three sides, so it works on meshes without UV coordinates. */
 export function applyTexture(
   material: THREE.MeshStandardMaterial,
-  options: { id: TextureId | "custom"; image?: string; size?: number; angle?: number },
+  options: { id: TextureId | "custom"; image?: string; size?: number; angle?: number; offsetX?: number; offsetY?: number; tiling?: TextureTiling },
 ) {
-  const { id, image, size = 20, angle = 0 } = options;
+  const { id, image, size = 20, angle = 0, offsetX = 0, offsetY = 0 } = options;
+  // Built-in patterns join up at their edges; pictures are mirrored unless the user says theirs does.
+  const tiling = options.tiling ?? (id === "custom" ? "mirror" : "repeat");
   if (id === "custom" && !image) return;
   const radians = (angle * Math.PI) / 180;
   const uniforms = {
-    patternMap: { value: id === "custom" ? pictureTexture(image!) : patternTexture(id) },
+    patternMap: { value: id === "custom" ? pictureTexture(image!, tiling) : patternTexture(id, tiling) },
+    patternShift: { value: new THREE.Vector2(offsetX, offsetY) },
     patternSize: { value: size },
     patternTurn: { value: new THREE.Vector2(Math.cos(radians), Math.sin(radians)) },
     patternGain: { value: id === "custom" ? 1 : 1.15 },
@@ -134,17 +142,19 @@ export function applyTexture(
       .replace("#include <common>", `#include <common>
 uniform sampler2D patternMap;
 uniform float patternSize;
+uniform vec2 patternShift;
 uniform vec2 patternTurn;
 uniform float patternGain;
 varying vec3 vPatternPosition;
 varying vec3 vPatternNormal;
-vec3 patternAt(vec2 p) {
+vec3 patternAt(vec2 millimetres) {
+  vec2 p = (millimetres + patternShift) / patternSize;
   return texture2D(patternMap, mat2(patternTurn.x, patternTurn.y, -patternTurn.y, patternTurn.x) * p).rgb;
 }`)
       .replace("#include <color_fragment>", `#include <color_fragment>
 vec3 sides = pow(abs(normalize(vPatternNormal)), vec3(4.0));
 sides /= sides.x + sides.y + sides.z;
-vec3 p = vPatternPosition / patternSize;
+vec3 p = vPatternPosition;
 diffuseColor.rgb *= (patternAt(p.zy) * sides.x + patternAt(p.xz) * sides.y + patternAt(p.xy) * sides.z) * patternGain;`);
   };
   material.customProgramCacheKey = () => "sketchforge-pattern";

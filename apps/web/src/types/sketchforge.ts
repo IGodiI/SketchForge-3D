@@ -205,6 +205,11 @@ export type WorkplaneShape = {
   texture?: "paint" | "wood" | "brick" | "stone" | "bark" | "water" | "custom";
   /** Millimetres covered by one repeat of the pattern. */
   textureSize?: number;
+  /** Pattern shift along the surface, in millimetres. */
+  textureOffsetX?: number;
+  textureOffsetY?: number;
+  /** "repeat": the picture must join up at its edges. "mirror": every second tile is flipped, so edges always match. */
+  textureTiling?: "repeat" | "mirror";
   /** Pattern rotation in degrees. */
   textureAngle?: number;
   /** Data URL of the picture used by the "custom" texture. */

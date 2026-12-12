@@ -626,6 +626,50 @@ export function ShapeInspector({
                   onChange={(textureSize) => onUpdate({ textureSize })}
                   onInteractionActiveChange={onInteractionActiveChange}
                 />
+                <RangeProperty
+                  label="Move left-right"
+                  value={shape.textureOffsetX ?? 0}
+                  min={-30}
+                  max={30}
+                  step={0.5}
+                  workspace={workspace}
+                  disabled={locked}
+                  onChange={(textureOffsetX) => onUpdate({ textureOffsetX })}
+                  onInteractionActiveChange={onInteractionActiveChange}
+                />
+                <RangeProperty
+                  label="Move up-down"
+                  value={shape.textureOffsetY ?? 0}
+                  min={-30}
+                  max={30}
+                  step={0.5}
+                  workspace={workspace}
+                  disabled={locked}
+                  onChange={(textureOffsetY) => onUpdate({ textureOffsetY })}
+                  onInteractionActiveChange={onInteractionActiveChange}
+                />
+                <span className="range-property-name" style={{ display: "block", marginTop: 10 }}>Tiling</span>
+                <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                  {(["mirror", "repeat"] as const).map((mode) => {
+                    const current = shape.textureTiling ?? (shape.texture === "custom" ? "mirror" : "repeat");
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        className="edit-sketch-button"
+                        aria-pressed={current === mode}
+                        style={{ flex: 1, margin: 0, outline: current === mode ? "3px solid #6cb2ff" : "none" }}
+                        disabled={locked}
+                        onClick={() => onUpdate({ textureTiling: mode })}
+                      >
+                        {mode === "mirror" ? "Mirror" : "Seamless"}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p style={{ fontSize: 12, margin: "6px 0", opacity: 0.7 }}>
+                  Mirror flips every second tile. Seamless repeats the picture as it is: its left edge must match its right edge, and the top the bottom.
+                </p>
                 <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                   {([["\u21ba Turn left", 45], ["Turn right \u21bb", -45]] as const).map(([text, step]) => (
                     <button

@@ -1,5 +1,6 @@
 "use client";
 
+import { withCyrillic } from "@/lib/fontFallback";
 import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, Hexagon as HexagonIcon, Square as SquareIcon, Triangle as TriangleIcon, X } from "lucide-react";
 import type manifoldModule from "manifold-3d";
 import type { ManifoldToplevel } from "manifold-3d";
@@ -240,13 +241,13 @@ const MIN_EDGE_MODIFIER_AMOUNT = 0.001;
 const SEPARATE_PARTS_VERTEX_TOLERANCE = 0.0005;
 const booleanFontLoader = new FontLoader();
 const booleanTextFonts: Record<string, Font> = {
-  Multilanguage: booleanFontLoader.parse(helvetikerBoldFontJson as FontData),
+  Multilanguage: booleanFontLoader.parse(withCyrillic(helvetikerBoldFontJson, droidSansBoldFontJson)),
   Sans: booleanFontLoader.parse(droidSansBoldFontJson as FontData),
   Serif: booleanFontLoader.parse(droidSerifBoldFontJson as FontData),
-  Script: booleanFontLoader.parse(gentilisBoldFontJson as FontData),
+  Script: booleanFontLoader.parse(withCyrillic(gentilisBoldFontJson, droidSansBoldFontJson)),
   Monospace: booleanFontLoader.parse(droidMonoFontJson as FontData),
-  Rounded: booleanFontLoader.parse(optimerBoldFontJson as FontData),
-  Stencil: booleanFontLoader.parse(helvetikerBoldFontJson as FontData),
+  Rounded: booleanFontLoader.parse(withCyrillic(optimerBoldFontJson, droidSansBoldFontJson)),
+  Stencil: booleanFontLoader.parse(withCyrillic(helvetikerBoldFontJson, droidSansBoldFontJson)),
 };
 let manifoldRuntimePromise: Promise<ManifoldToplevel> | null = null;
 
