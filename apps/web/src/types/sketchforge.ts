@@ -210,6 +210,8 @@ export type WorkplaneShape = {
   textureOffsetY?: number;
   /** "repeat": the picture must join up at its edges. "mirror": every second tile is flipped, so edges always match. */
   textureTiling?: "repeat" | "mirror";
+  /** Sides of the shape that get the pattern (in the shape's own directions). Unset = all sides. */
+  textureFaces?: ("top" | "bottom" | "front" | "back" | "left" | "right")[];
   /** Pattern rotation in degrees. */
   textureAngle?: number;
   /** Data URL of the picture used by the "custom" texture. */

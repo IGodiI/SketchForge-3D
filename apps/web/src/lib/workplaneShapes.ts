@@ -306,6 +306,7 @@ export function workplaneShapesEqual(a: WorkplaneShape, b: WorkplaneShape) {
     a.textureOffsetX === b.textureOffsetX &&
     a.textureOffsetY === b.textureOffsetY &&
     a.textureTiling === b.textureTiling &&
+    (a.textureFaces ?? []).join() === (b.textureFaces ?? []).join() &&
     a.textureImage === b.textureImage &&
     a.locked === b.locked &&
     a.hidden === b.hidden

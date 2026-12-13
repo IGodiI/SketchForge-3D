@@ -366,6 +366,8 @@ function getShapeProperties(shape: WorkplaneShape, onUpdate: ShapeInspectorUpdat
   });
 }
 
+const ALL_FACES = ["top", "bottom", "front", "back", "left", "right"] as const;
+
 export function ShapeInspector({
   shape,
   snap,
@@ -441,6 +443,7 @@ export function ShapeInspector({
   const isSketchRevolve = shape.sketchOperation === "revolve" || Boolean(shape.sketchRevolve);
   const inspectorRef = useRef<HTMLElement>(null);
   const [propertiesOpen, setPropertiesOpen] = useState(true);
+  const [textureOpen, setTextureOpen] = useState(true);
   const [taperOpen, setTaperOpen] = useState(false);
   const [gearTeethOpen, setGearTeethOpen] = useState(true);
   const [gearHelixOpen, setGearHelixOpen] = useState(true);
@@ -560,9 +563,18 @@ export function ShapeInspector({
       ) : null}
 
       {showTextures && !shape.hole ? (
-        <div className="property-card">
-          <div className="property-list" style={{ paddingTop: 14 }}>
-            <span className="range-property-name">Texture</span>
+        <div className={`property-card ${textureOpen ? "" : "collapsed"}`}>
+          <button
+            className="property-card-header"
+            type="button"
+            aria-expanded={textureOpen}
+            onClick={() => setTextureOpen((open) => !open)}
+          >
+            <span>Texture</span>
+            <ChevronUp className={textureOpen ? "" : "collapsed"} size={25} strokeWidth={2.8} />
+          </button>
+          {textureOpen ? (
+          <div className="property-list" style={{ paddingTop: 4 }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginTop: 8 }}>
               {([undefined, ...Object.keys(TEXTURES)] as (TextureId | undefined)[]).map((id) => (
                 <button
@@ -615,6 +627,30 @@ export function ShapeInspector({
             </p>
             {shape.texture ? (
               <>
+                <span className="range-property-name" style={{ display: "block", marginTop: 4 }}>Apply to</span>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, margin: "6px 0 10px" }}>
+                  {(["top", "bottom", "front", "back", "left", "right"] as const).map((face) => {
+                    const chosen = shape.textureFaces ?? ALL_FACES;
+                    const on = chosen.includes(face);
+                    return (
+                      <button
+                        key={face}
+                        type="button"
+                        className="edit-sketch-button"
+                        aria-pressed={on}
+                        disabled={locked}
+                        style={{ margin: 0, padding: "6px 0", outline: on ? "3px solid #6cb2ff" : "none", opacity: on ? 1 : 0.55 }}
+                        onClick={() => {
+                          const next = on ? chosen.filter((item) => item !== face) : [...chosen, face];
+                          if (next.length === 0) return;
+                          onUpdate({ textureFaces: next.length === ALL_FACES.length ? undefined : next });
+                        }}
+                      >
+                        {face[0].toUpperCase() + face.slice(1)}
+                      </button>
+                    );
+                  })}
+                </div>
                 <RangeProperty
                   label="Texture size"
                   value={shape.textureSize ?? 20}
@@ -687,6 +723,7 @@ export function ShapeInspector({
               </>
             ) : null}
           </div>
+          ) : null}
         </div>
       ) : null}
 

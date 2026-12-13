@@ -958,7 +958,7 @@ function shapeMaterialSignature(shape: WorkplaneShape): string {
     color: shape.color,
     hole: Boolean(shape.hole),
     opacity: shape.opacity ?? 1,
-    texture: [shape.texture, shape.textureSize, shape.textureAngle, shape.textureImage, shape.textureOffsetX, shape.textureOffsetY, shape.textureTiling],
+    texture: [shape.texture, shape.textureSize, shape.textureAngle, shape.textureImage, shape.textureOffsetX, shape.textureOffsetY, shape.textureTiling, shape.textureFaces?.join()],
     imagePlate: shapeResourceId(shape.imagePlate),
     imageData: shape.imagePlate?.dataUrl ?? "",
     sourceFormat: shape.importedMesh?.sourceFormat ?? "",
@@ -7258,7 +7258,7 @@ function sharedShapeMaterial(shape: WorkplaneShape) {
   const transparent = Boolean(shape.hole) || opacity < 1;
   const texture = shape.hole ? undefined : shape.texture;
   const key = JSON.stringify({
-    texture: texture ? [texture, shape.textureSize, shape.textureAngle, shape.textureImage, shape.textureOffsetX, shape.textureOffsetY, shape.textureTiling] : "",
+    texture: texture ? [texture, shape.textureSize, shape.textureAngle, shape.textureImage, shape.textureOffsetX, shape.textureOffsetY, shape.textureTiling, shape.textureFaces?.join()] : "",
     color: shape.hole ? "#b7c0c9" : shape.color,
     transparent,
     opacity,
@@ -7283,7 +7283,7 @@ function sharedShapeMaterial(shape: WorkplaneShape) {
   });
   material.userData.cached = true;
   material.userData.sharedShapeMaterialKey = key;
-  if (texture) applyTexture(material, { id: texture, image: shape.textureImage, size: shape.textureSize, angle: shape.textureAngle, offsetX: shape.textureOffsetX, offsetY: shape.textureOffsetY, tiling: shape.textureTiling });
+  if (texture) applyTexture(material, { id: texture, image: shape.textureImage, size: shape.textureSize, angle: shape.textureAngle, offsetX: shape.textureOffsetX, offsetY: shape.textureOffsetY, tiling: shape.textureTiling, faces: shape.textureFaces });
   if (!shape.hole && opacity < 1) {
     // From above, glass lets the grid show through. From below it must write depth,
     // so the platform dims it everywhere except on its contact patch.

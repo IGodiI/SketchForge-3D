@@ -119,7 +119,7 @@ export async function readTextureFile(file: File): Promise<string> {
 /** Projects the pattern from three sides, so it works on meshes without UV coordinates. */
 export function applyTexture(
   material: THREE.MeshStandardMaterial,
-  options: { id: TextureId | "custom"; image?: string; size?: number; angle?: number; offsetX?: number; offsetY?: number; tiling?: TextureTiling },
+  options: { id: TextureId | "custom"; image?: string; size?: number; angle?: number; offsetX?: number; offsetY?: number; tiling?: TextureTiling; faces?: readonly string[] },
 ) {
   const { id, image, size = 20, angle = 0, offsetX = 0, offsetY = 0 } = options;
   // Built-in patterns join up at their edges; pictures are mirrored unless the user says theirs does.
@@ -128,6 +128,8 @@ export function applyTexture(
   const radians = (angle * Math.PI) / 180;
   const uniforms = {
     patternMap: { value: id === "custom" ? pictureTexture(image!, tiling) : patternTexture(id, tiling) },
+    patternFacesPos: { value: new THREE.Vector3(...(["right", "top", "front"] as const).map((face) => (!options.faces || options.faces.includes(face) ? 1 : 0)) as [number, number, number]) },
+    patternFacesNeg: { value: new THREE.Vector3(...(["left", "bottom", "back"] as const).map((face) => (!options.faces || options.faces.includes(face) ? 1 : 0)) as [number, number, number]) },
     patternShift: { value: new THREE.Vector2(offsetX, offsetY) },
     patternSize: { value: size },
     patternTurn: { value: new THREE.Vector2(Math.cos(radians), Math.sin(radians)) },
@@ -143,6 +145,8 @@ export function applyTexture(
 uniform sampler2D patternMap;
 uniform float patternSize;
 uniform vec2 patternShift;
+uniform vec3 patternFacesPos;
+uniform vec3 patternFacesNeg;
 uniform vec2 patternTurn;
 uniform float patternGain;
 varying vec3 vPatternPosition;
@@ -155,7 +159,12 @@ vec3 patternAt(vec2 millimetres) {
 vec3 sides = pow(abs(normalize(vPatternNormal)), vec3(4.0));
 sides /= sides.x + sides.y + sides.z;
 vec3 p = vPatternPosition;
-diffuseColor.rgb *= (patternAt(p.zy) * sides.x + patternAt(p.xz) * sides.y + patternAt(p.xy) * sides.z) * patternGain;`);
+vec3 painted = (patternAt(p.zy) * sides.x + patternAt(p.xz) * sides.y + patternAt(p.xy) * sides.z) * patternGain;
+vec3 direction = normalize(vPatternNormal);
+vec3 wPos = pow(max(direction, 0.0), vec3(6.0));
+vec3 wNeg = pow(max(-direction, 0.0), vec3(6.0));
+float onSelectedSide = (dot(wPos, patternFacesPos) + dot(wNeg, patternFacesNeg)) / (wPos.x + wPos.y + wPos.z + wNeg.x + wNeg.y + wNeg.z + 0.00001);
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * painted, onSelectedSide);`);
   };
   material.customProgramCacheKey = () => "sketchforge-pattern";
 }
