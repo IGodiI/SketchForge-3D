@@ -1,7 +1,7 @@
 "use client";
 
 import { withCyrillic } from "@/lib/fontFallback";
-import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, Hexagon as HexagonIcon, Square as SquareIcon, Triangle as TriangleIcon, X } from "lucide-react";
+import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, Hexagon as HexagonIcon, RotateCcwSquare, Square as SquareIcon, Triangle as TriangleIcon, X } from "lucide-react";
 import type manifoldModule from "manifold-3d";
 import type { ManifoldToplevel } from "manifold-3d";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -99,6 +99,7 @@ import { importedShapeFromObj } from "@/lib/objImport";
 import { attachProjectAsset, dedupeProjectAssets, projectAssetFromBytes, sourceFormatForFileName } from "@/lib/projectAssets";
 import { findSketchOutlineIntersection } from "@/lib/sketchProfileValidation";
 import { addLineIntersectionPoints, splitSketchSegment } from "@/lib/sketchPointRefinement";
+import { straightenAngle } from "@/lib/straighten";
 import { expandBundles, renewBundleIds } from "@/lib/bundle";
 import { buildSketchLineMesh } from "@/lib/sketchLine";
 import { buildSketchRevolveMesh, DEFAULT_SKETCH_REVOLVE_SETTINGS, normalizeSketchRevolveSettings, type SketchRevolveMesh } from "@/lib/sketchRevolve";
@@ -250,6 +251,8 @@ const booleanTextFonts: Record<string, Font> = {
   Stencil: booleanFontLoader.parse(withCyrillic(helvetikerBoldFontJson, droidSansBoldFontJson)),
 };
 let manifoldRuntimePromise: Promise<ManifoldToplevel> | null = null;
+
+const StraightenIcon = () => <RotateCcwSquare className="combine-icon" size={30} strokeWidth={2.2} />;
 
 function emptySketchProfile(): SketchProfile {
   return { points: [], segments: [], images: [] };
@@ -7875,6 +7878,29 @@ export function SketchForgeEditor({
     );
   }, [commitShapes, hasSelection, placementWorkplane, selectedIds, shapes]);
 
+  const straightenSelected = useCallback(() => {
+    if (!hasSelection) {
+      setNotice("Select a shape first");
+      return;
+    }
+    const selected = new Set(selectedIds);
+    let changed = 0;
+    const next = shapes.map((shape) => {
+      if (!selected.has(shape.id) || shape.locked) return shape;
+      const rotation = straightenAngle(shape.rotation);
+      const rotationX = straightenAngle(shape.rotationX);
+      const rotationZ = straightenAngle(shape.rotationZ);
+      if (rotation === shape.rotation && rotationX === (shape.rotationX ?? 0) && rotationZ === (shape.rotationZ ?? 0)) return shape;
+      changed += 1;
+      return { ...shape, rotation, rotationX, rotationZ };
+    });
+    if (changed === 0) {
+      setNotice("Nothing to straighten: angles are already exact, or more than 10 degrees from a right angle");
+      return;
+    }
+    commitShapes(next, selectedIds, "Angles straightened to the nearest right angle");
+  }, [commitShapes, hasSelection, selectedIds, shapes]);
+
   const activateWorkplaneTool = useCallback(() => {
     setWorkplaneMode((active) => {
       const next = !active;
@@ -9148,6 +9174,9 @@ export function SketchForgeEditor({
       } else if (event.code === "KeyL" && !event.altKey) {
         event.preventDefault();
         toggleAlignMode();
+      } else if (event.code === "KeyT" && !event.altKey) {
+        event.preventDefault();
+        straightenSelected();
       }
     };
 
@@ -9186,6 +9215,7 @@ export function SketchForgeEditor({
     bundleSelected,
     intersectSelected,
     toggleAlignMode,
+    straightenSelected,
     setSketchPointMode,
     sketchActivePointId,
   ]);
@@ -9245,6 +9275,7 @@ export function SketchForgeEditor({
         onDelete={deleteSelected}
         onDuplicate={duplicateSelected}
         onDropToWorkplane={dropSelectedToWorkplane}
+        onStraighten={straightenSelected}
         onGroup={groupSelected}
         onBundle={bundleSelected}
         onIntersect={intersectSelected}
@@ -9553,6 +9584,7 @@ function SecondaryToolbar({
   onDelete,
   onDuplicate,
   onDropToWorkplane,
+  onStraighten,
   onGroup,
   onBundle,
   onIntersect,
@@ -9609,6 +9641,7 @@ function SecondaryToolbar({
   onDelete: () => void;
   onDuplicate: () => void;
   onDropToWorkplane: () => void;
+  onStraighten: () => void;
   onGroup: () => void;
   onBundle: () => void;
   onIntersect: () => void;
@@ -9790,6 +9823,7 @@ function SecondaryToolbar({
   ];
   const arrangeTools = [
     { label: "Drop to workplane", icon: ToolbarDropToWorkplaneIcon, action: onDropToWorkplane, enabled: hasSelection },
+    { label: "Straighten angles (T)", icon: StraightenIcon, action: onStraighten, enabled: hasSelection },
   ];
   const renderToolButton = (tool: (typeof leftTools)[number] | (typeof visibilityTools)[number] | (typeof combineTools)[number] | (typeof modifyTools)[number] | (typeof arrangeTools)[number]) => {
     const { icon: Icon, action, enabled, label } = tool;
