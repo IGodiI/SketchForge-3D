@@ -1,6 +1,7 @@
 "use client";
 
-import { Clock3, EllipsisVertical, FileUp, FolderKanban, Grid3X3, HomeIcon, List, Palette, Pencil, Plus, RefreshCw, Search, Settings, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { Clock3, EllipsisVertical, FileDown, FileUp, FolderKanban, Grid3X3, HomeIcon, List, Palette, Pencil, Plus, RefreshCw, Search, Settings, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { unzipSync, zipSync } from "fflate";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SketchForgeEditor, importedShapeFromObj, importedShapeFromStl, importedShapeFromSvg } from "@/components/SketchForgeEditor";
 import ChallengesDashboard from "@/components/official/ChallengesDashboard";
@@ -999,6 +1000,91 @@ export default function Home() {
     }
   }, [projects.length]);
 
+  const backupAllProjects = useCallback(async () => {
+    if (projects.length === 0) {
+      setDashboardNotice("There are no projects to back up yet");
+      return;
+    }
+    setDashboardNotice("Preparing the backup, please wait");
+    try {
+      const files: Record<string, [Uint8Array, { level: 0 }]> = {};
+      let skipped = 0;
+      for (const [index, project] of projects.entries()) {
+        const loaded = projectShapesById[project.id] ?? await loadProjectShapes(project.id);
+        if (!loaded) {
+          skipped += 1;
+          continue;
+        }
+        const bytes = await exportSkfProject({
+          projectId: project.id,
+          modifiedAt: loaded.revision ?? project.updatedAt,
+          shapes: loaded.shapes ?? [],
+          history: loaded.history ?? [],
+          historyIndex: loaded.historyIndex ?? 0,
+          assets: loaded.assets ?? [],
+          ...projectShapeSaveContext(project),
+          compressionLevel: 6,
+        });
+        const safeName = project.name.replace(/[^\p{L}\p{N} _-]+/gu, "").trim() || "project";
+        files[`${String(index + 1).padStart(2, "0")} ${safeName}.skf`] = [bytes, { level: 0 }];
+      }
+      const count = Object.keys(files).length;
+      if (count === 0) throw new Error("No project data could be read");
+      const zipped = zipSync(files);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength) as ArrayBuffer], { type: "application/zip" }));
+      link.download = `sketchforge-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      setDashboardNotice(`Backup saved: ${count} project${count === 1 ? "" : "s"}${skipped ? `, ${skipped} could not be read` : ""}. Keep the file in a safe place.`);
+    } catch (error) {
+      setDashboardNotice(error instanceof Error ? error.message : "Could not create the backup");
+    }
+  }, [projects, projectShapesById]);
+
+  const restoreBackup = useCallback(async (file: File) => {
+    setDashboardNotice(`Checking ${file.name}`);
+    try {
+      const entries = Object.entries(unzipSync(new Uint8Array(await file.arrayBuffer()))).filter(([name]) => /\.skf$/i.test(name));
+      if (entries.length === 0) throw new Error("This file is not a SketchForge backup");
+      const restoredProjects: DashboardProject[] = [];
+      for (const [, bytes] of entries) {
+        const restored = await importSkfProject(bytes);
+        const now = Date.now() + restoredProjects.length;
+        const project: DashboardProject = {
+          ...newProject(restored.projectName, projects.length + restoredProjects.length, restored.shapes.length),
+          createdAt: restored.createdAt,
+          updatedAt: now,
+          revision: now,
+          workspace: restored.workspace,
+          snapGrid: restored.snapGrid,
+          placementElevation: restored.placementElevation,
+          placementWorkplane: restored.placementWorkplane,
+          sketchPlacementWorkplane: restored.sketchPlacementWorkplane,
+        };
+        const entry = projectShapeCacheEntry(now, restored.shapes, restored.history, restored.historyIndex, restored.assets);
+        await saveProjectShapes(project.id, entry, projectShapeSaveContext(project));
+        setProjectShapesById((current) => ({ ...current, [project.id]: entry }));
+        restoredProjects.push(project);
+      }
+      setProjects((current) => [...restoredProjects, ...current]);
+      setDashboardNotice(`Restored ${restoredProjects.length} project${restoredProjects.length === 1 ? "" : "s"} as new copies`);
+    } catch (error) {
+      setDashboardNotice(error instanceof Error ? error.message : "Could not restore the backup");
+    }
+  }, [projects.length]);
+
+  const restoreBackupFromPicker = useCallback(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".zip,application/zip";
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (file) void restoreBackup(file);
+    };
+    input.click();
+  }, [restoreBackup]);
+
   const openSharedProject = useCallback(async (sharedProject: SharedProject) => {
     setDashboardNotice(`Opening shared project ${sharedProject.name}`);
     try {
@@ -1283,6 +1369,8 @@ export default function Home() {
           onSortModeChange={setSortMode}
           onViewModeChange={setViewMode}
           onWorkspace={openLatestProject}
+          onBackup={() => void backupAllProjects()}
+          onRestore={restoreBackupFromPicker}
         />
       ) : null}
       {editorStarted && canRenderEditor ? (
@@ -1433,6 +1521,8 @@ function Dashboard({
   onSortModeChange,
   onViewModeChange,
   onWorkspace,
+  onBackup,
+  onRestore,
 }: {
   dashboardSection: DashboardSection;
   dashboardNotice: string;
@@ -1468,6 +1558,8 @@ function Dashboard({
   onSortModeChange: (value: string) => void;
   onViewModeChange: (value: ViewMode) => void;
   onWorkspace: () => void;
+  onBackup: () => void;
+  onRestore: () => void;
 }) {
   const [openProjectMenuId, setOpenProjectMenuId] = useState<string | null>(null);
   const [openSharedProjectMenuFileName, setOpenSharedProjectMenuFileName] = useState<string | null>(null);
@@ -1827,6 +1919,20 @@ function Dashboard({
                     <Clock3 size={24} strokeWidth={2.4} />
                   </span>
                   <span>Continue workplane</span>
+                </button>
+              </div>
+              <div className="dashboard-actions-band">
+                <button className="dashboard-action-tile" type="button" onClick={onBackup}>
+                  <span className="dashboard-action-icon">
+                    <FileDown size={24} strokeWidth={2.4} />
+                  </span>
+                  <span>Back up all projects to a file</span>
+                </button>
+                <button className="dashboard-action-tile" type="button" onClick={onRestore}>
+                  <span className="dashboard-action-icon">
+                    <RefreshCw size={24} strokeWidth={2.4} />
+                  </span>
+                  <span>Restore projects from a backup</span>
                 </button>
               </div>
               {dashboardNotice ? (
