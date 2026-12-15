@@ -3866,6 +3866,8 @@ button {
   left: 50%;
   z-index: 9;
   display: flex;
+  max-width: calc(100% - 24px);
+  flex-wrap: wrap;
   gap: 5px;
   padding: 5px;
   background: rgba(255, 255, 255, 0.94);
@@ -3892,10 +3894,35 @@ button {
   font-weight: 800;
 }
 
-.sketch-point-actions button:hover {
+.sketch-point-actions button:hover,
+.sketch-point-actions button.active {
   color: #126b8e;
   background: #e6f5fb;
   border-color: #b9dce9;
+}
+
+.sketch-point-actions-count {
+  display: inline-flex;
+  min-height: 35px;
+  padding: 0 10px;
+  align-items: center;
+  color: #587084;
+  font-size: 11px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.sketch-point-actions kbd {
+  min-width: 16px;
+  margin-left: 2px;
+  padding: 1px 3px;
+  color: #6c8497;
+  background: rgba(110, 140, 160, 0.12);
+  border: 1px solid rgba(110, 140, 160, 0.26);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 9px;
+  line-height: 1.15;
 }
 
 .sketch-point-actions svg {
