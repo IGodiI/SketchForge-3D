@@ -295,6 +295,7 @@ type ThreeState = {
   dragPlane: THREE.Plane;
   animationId: number;
   needsRender: boolean;
+  wakeRenderLoop: () => void;
   wasCameraMoving: boolean;
   lastOverlaySync: number;
   lastViewCubeSync: number;
@@ -2947,11 +2948,15 @@ export function WorkplaneViewport({
     rebuildShapes(state, shapesRef.current, renderSelectionIds(), true, false, placementWorkplaneRef.current);
 
     const animate = () => {
-      state.animationId = window.requestAnimationFrame(animate);
+      // The loop is demand-driven: one frame runs after a scene/interaction
+      // change, and damping requests the next frame only while the camera moves.
+      state.animationId = 0;
+      if (document.visibilityState !== "visible") return;
       const now = performance.now();
       const controlsChanged = state.controls.update();
       const cameraSettled = state.wasCameraMoving && !controlsChanged;
       if (!controlsChanged && !state.needsRender && !cameraSettled) {
+        state.wasCameraMoving = false;
         return;
       }
       constrainCamera(state, workspaceRef.current);
@@ -3006,13 +3011,30 @@ export function WorkplaneViewport({
       }
       state.wasCameraMoving = controlsChanged;
       state.needsRender = false;
+      if (controlsChanged) state.wakeRenderLoop();
     };
 
-    animate();
+    state.wakeRenderLoop = () => {
+      if (document.visibilityState !== "visible" || state.animationId !== 0) return;
+      state.animationId = window.requestAnimationFrame(animate);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== "visible") {
+        if (state.animationId !== 0) window.cancelAnimationFrame(state.animationId);
+        state.animationId = 0;
+        state.wasCameraMoving = false;
+        return;
+      }
+      state.needsRender = true;
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("resize", state.resize);
+    state.needsRender = true;
 
     return () => {
-      window.cancelAnimationFrame(state.animationId);
+      if (state.animationId !== 0) window.cancelAnimationFrame(state.animationId);
+      state.animationId = 0;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("resize", state.resize);
       state.disposeInteractionListeners();
       state.controls.dispose();
@@ -5258,8 +5280,18 @@ export function WorkplaneViewport({
 }
 
 function createThreeScene(host: HTMLDivElement): ThreeState {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: false });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const device = navigator as Navigator & { deviceMemory?: number };
+  const lowPowerDevice =
+    (navigator.hardwareConcurrency ?? 8) <= 4 ||
+    (device.deviceMemory ?? 8) <= 4;
+  const pixelRatioCap = lowPowerDevice ? 1.25 : 1.5;
+  const shadowMapSize = lowPowerDevice ? 512 : 1024;
+  const renderer = new THREE.WebGLRenderer({
+    antialias: !lowPowerDevice,
+    powerPreference: lowPowerDevice ? "low-power" : "default",
+    preserveDrawingBuffer: false,
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelRatioCap));
   renderer.setSize(host.clientWidth, host.clientHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = DEFAULT_WORKSPACE.showShadows;
@@ -5307,7 +5339,7 @@ function createThreeScene(host: HTMLDivElement): ThreeState {
   key.shadow.camera.right = 130;
   key.shadow.camera.top = 130;
   key.shadow.camera.bottom = -130;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(shadowMapSize, shadowMapSize);
   key.shadow.bias = -0.00008;
   key.shadow.normalBias = 0.045;
   scene.add(key);
@@ -5384,6 +5416,7 @@ function createThreeScene(host: HTMLDivElement): ThreeState {
     dragPlane,
     animationId: 0,
     needsRender: true,
+    wakeRenderLoop: () => {},
     wasCameraMoving: false,
     lastOverlaySync: 0,
     lastViewCubeSync: 0,
@@ -5391,6 +5424,18 @@ function createThreeScene(host: HTMLDivElement): ThreeState {
     disposeInteractionListeners: () => {},
     resize,
   };
+  // Turning a dirty flag into a scheduled frame keeps all existing redraw
+  // call sites working without a permanently-running requestAnimationFrame loop.
+  let needsRender = true;
+  Object.defineProperty(state, "needsRender", {
+    configurable: true,
+    enumerable: true,
+    get: () => needsRender,
+    set: (value: boolean) => {
+      needsRender = value;
+      if (value) state.wakeRenderLoop();
+    },
+  });
   const requestRender = () => {
     state.needsRender = true;
   };
