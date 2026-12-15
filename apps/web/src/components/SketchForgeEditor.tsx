@@ -99,6 +99,7 @@ import { importedShapeFromObj } from "@/lib/objImport";
 import { attachProjectAsset, dedupeProjectAssets, projectAssetFromBytes, sourceFormatForFileName } from "@/lib/projectAssets";
 import { findSketchOutlineIntersection } from "@/lib/sketchProfileValidation";
 import { addLineIntersectionPoints, splitSketchSegment } from "@/lib/sketchPointRefinement";
+import { applySketchPointModes } from "@/lib/sketchPointModes";
 import { straightenAngle } from "@/lib/straighten";
 import { expandBundles, renewBundleIds } from "@/lib/bundle";
 import { buildSketchLineMesh } from "@/lib/sketchLine";
@@ -6916,22 +6917,21 @@ export function SketchForgeEditor({
     commitSketchProfile(next, "Curve handle adjusted");
   }, [commitSketchProfile, sketchProfile]);
 
-  const setSketchPointMode = useCallback((id: string, mode: "corner" | "smooth" | "split") => {
-    let next = cloneSketchProfile(sketchProfile);
-    const point = next.points.find((entry) => entry.id === id);
-    if (!point) return;
-    point.mode = mode;
-    if (mode === "corner") {
-      point.handleIn = undefined;
-      point.handleOut = undefined;
-      next.segments = next.segments.map((segment) => segment.startId === id || segment.endId === id ? { ...segment, kind: "line" } : segment);
-    } else {
-      next.segments = next.segments.map((segment) => segment.startId === id || segment.endId === id ? { ...segment, kind: "bezier" } : segment);
-      if (!point.handleIn || !point.handleOut) next = withSmoothSketchHandles(next);
-      const updated = next.points.find((entry) => entry.id === id);
-      if (updated) updated.mode = mode;
-    }
-    commitSketchProfile(next, mode === "corner" ? "Made corner" : mode === "smooth" ? "Made smooth" : "Curve handles split");
+  const setSketchPointMode = useCallback((pointIds: string | string[], mode: "corner" | "smooth" | "split") => {
+    const ids = [...new Set(Array.isArray(pointIds) ? pointIds : [pointIds])];
+    if (ids.length === 0) return;
+
+    // Generate candidate tangent handles once, then copy them only to selected
+    // vertices. Unselected corners must keep their original modes and handles.
+    const smoothHandleSource = mode === "corner" ? sketchProfile : withSmoothSketchHandles(sketchProfile);
+    const result = applySketchPointModes(sketchProfile, ids, mode, smoothHandleSource);
+    if (result.changedCount === 0) return;
+
+    const modeLabel = mode === "corner" ? "Corner" : mode === "smooth" ? "Smooth" : "Split";
+    commitSketchProfile(
+      result.profile,
+      `${result.changedCount} sketch point${result.changedCount === 1 ? "" : "s"} set to ${modeLabel}`,
+    );
   }, [commitSketchProfile, sketchProfile]);
 
   const insertSketchPoint = useCallback((segmentId: string, _position: { x: number; z: number }, amount: number) => {
@@ -9037,10 +9037,16 @@ export function SketchForgeEditor({
           event.preventDefault();
           sketchRedo();
         } else if (!shortcut && !event.altKey && ["1", "2", "3"].includes(key)) {
-          const pointId = sketchSelection?.kind === "point" ? sketchSelection.id : sketchActivePointId;
-          if (pointId) {
+          const pointIds = sketchSelection?.kind === "point"
+            ? [sketchSelection.id]
+            : sketchSelection?.kind === "multiple"
+              ? sketchSelection.pointIds
+              : sketchActivePointId
+                ? [sketchActivePointId]
+                : [];
+          if (pointIds.length > 0) {
             event.preventDefault();
-            setSketchPointMode(pointId, (["corner", "smooth", "split"] as const)[Number(key) - 1]);
+            setSketchPointMode(pointIds, (["corner", "smooth", "split"] as const)[Number(key) - 1]);
           }
         } else if (!shortcut && !event.altKey && (event.code === "KeyR" || key === "r")) {
           event.preventDefault();
