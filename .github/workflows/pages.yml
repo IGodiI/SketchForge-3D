@@ -2,7 +2,9 @@ name: Pages
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - fix/finish-sketch-worker-texture-cleanup
   workflow_dispatch:
 
 permissions:
@@ -21,29 +23,74 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # Keep the production site at the root and add the tested branch under /preview/.
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: production
+
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/finish-sketch-worker-texture-cleanup
+          path: preview-source
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci --ignore-scripts
-      - name: Prepare for GitHub Pages
+
+      - name: Install production dependencies
+        working-directory: production
+        run: npm ci --ignore-scripts
+
+      - name: Prepare production for GitHub Pages
+        working-directory: production
         env:
           REPO: ${{ github.event.repository.name }}
         run: |
-          sed -i "s#^  distDir:#  basePath: \"/${REPO}\",\n  distDir:#" apps/web/next.config.ts
-          grep -rlE "[\"'\`]/(assets|occt)" apps/web/src --include=*.ts --include=*.tsx | xargs sed -i -E "s#([\"'\`])/(assets|occt)([/\"'\`])#\1/${REPO}/\2\3#g"
+          sed -i "s#^  distDir:#  basePath: \"/${REPO}\",\\n  distDir:#" apps/web/next.config.ts
+          grep -rlE "[\"'\\\x60]/(assets|occt)" apps/web/src --include=*.ts --include=*.tsx | xargs -r sed -i -E "s#([\"'\\\x60])/(assets|occt)([/\"'\\\x60])#\\1/${REPO}/\\2\\3#g"
           rm -rf apps/web/src/app/api
-          sed -i -E "s#replaceState\(null, \"\", \"/\"\)#replaceState(null, \"\", \"/${REPO}/\")#g; s#([\"\`])/\?editor=1#\1/${REPO}/?editor=1#g" apps/web/src/app/page.tsx
-      - name: Build
+          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/\")#g; s#([\"\\\x60])/?editor=1#\\1/${REPO}/?editor=1#g" apps/web/src/app/page.tsx
+
+      - name: Build production site
+        working-directory: production
         env:
           STATIC_EXPORT: "true"
         run: |
           npm run copy:occt
           npx next build apps/web
-          mv apps/web/.next-export site
+          mkdir -p "$GITHUB_WORKSPACE/site"
+          mv apps/web/.next-export "$GITHUB_WORKSPACE/site"
+
+      - name: Install preview dependencies
+        working-directory: preview-source
+        run: npm ci --ignore-scripts
+
+      - name: Prepare preview for GitHub Pages
+        working-directory: preview-source
+        env:
+          REPO: ${{ github.event.repository.name }}
+        run: |
+          sed -i "s#^  distDir:#  basePath: \"/${REPO}/preview\",\\n  distDir:#" apps/web/next.config.ts
+          grep -rlE "[\"'\\\x60]/(assets|occt)" apps/web/src --include=*.ts --include=*.tsx | xargs -r sed -i -E "s#([\"'\\\x60])/(assets|occt)([/\"'\\\x60])#\\1/${REPO}/preview/\\2\\3#g"
+          rm -rf apps/web/src/app/api
+          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/preview/\")#g; s#([\"\\\x60])/?editor=1#\\1/${REPO}/preview/?editor=1#g" apps/web/src/app/page.tsx
+
+      - name: Build preview site
+        working-directory: preview-source
+        env:
+          STATIC_EXPORT: "true"
+        run: |
+          npm run copy:occt
+          npx next build apps/web
+          mkdir -p "$GITHUB_WORKSPACE/site/preview"
+          mv apps/web/.next-export "$GITHUB_WORKSPACE/site/preview"
+
       - uses: actions/configure-pages@v5
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
       - id: deployment
         uses: actions/deploy-pages@v4
