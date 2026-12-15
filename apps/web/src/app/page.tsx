@@ -2,7 +2,7 @@
 
 import { Clock3, EllipsisVertical, FileDown, FileUp, FolderKanban, Grid3X3, HomeIcon, List, Palette, Pencil, Plus, RefreshCw, Search, Settings, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { unzipSync, zipSync } from "fflate";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SketchForgeEditor, importedShapeFromObj, importedShapeFromStl, importedShapeFromSvg } from "@/components/SketchForgeEditor";
 import ChallengesDashboard from "@/components/official/ChallengesDashboard";
 import { applyAppTheme, readStoredAppTheme, resolveAppTheme, storeAppTheme, type AppThemePreference, type ResolvedAppTheme } from "@/lib/appTheme";
@@ -17,7 +17,7 @@ import {
   type PlacementWorkplane,
 } from "@/lib/placementWorkplane";
 import { attachProjectAsset, dedupeProjectAssets, projectAssetFromBytes, sourceFormatForFileName } from "@/lib/projectAssets";
-import { hydrateProjectShapeState, reconcileLoadedProjectShapeCacheEntry, type ImportedMeshResource } from "@/lib/projectShapePersistence";
+import { hydrateProjectShapeState, projectShapeLoadIsCurrent, reconcileLoadedProjectShapeCacheEntry, type ImportedMeshResource } from "@/lib/projectShapePersistence";
 import { exportSkfProject, importSkfProject, SKF_CREATED_WITH_VERSION } from "@/lib/skfProject";
 import { importExtensionSupported } from "@/lib/importExtensions";
 import { DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, normalizeWorkspaceSettings, workplaneSettingsFingerprint } from "@/lib/workplaneSettings";
@@ -519,10 +519,22 @@ export default function Home() {
   const [sharedProjectsLoading, setSharedProjectsLoading] = useState(false);
   const [activeChallengeTutorial, setActiveChallengeTutorial] = useState<ChallengeTutorialId | null>(null);
   const [projectShapesById, setProjectShapesById] = useState<Record<string, ProjectShapeCacheEntry>>({});
+  const projectShapesByIdRef = useRef(projectShapesById);
+  const projectsRef = useRef(projects);
+  const locallyEditedProjectIdsRef = useRef(new Set<string>());
+  const projectShapeLoadGenerationRef = useRef<Record<string, number>>({});
   const projectsJsonRef = useRef("");
   const dashboardImportInputRef = useRef<HTMLInputElement | null>(null);
   const nextProjectRevisionRef = useRef(0);
   const projectShapeSaveQueuesRef = useRef<Record<string, Promise<void>>>({});
+
+  useLayoutEffect(() => {
+    projectShapesByIdRef.current = projectShapesById;
+  }, [projectShapesById]);
+
+  useLayoutEffect(() => {
+    projectsRef.current = projects;
+  }, [projects]);
   const editorLoadingStartedAtRef = useRef(0);
 
   const startEditorTransition = useCallback(() => {
@@ -554,8 +566,15 @@ export default function Home() {
     setResolvedTheme(resolveAppTheme(storedTheme, systemPrefersDark));
     applyAppTheme(storedTheme, systemPrefersDark);
     const { projects: storedProjects, legacyShapes } = readStoredProjects();
+    const storedRevision = Math.max(
+      0,
+      ...storedProjects.map((project) => project.revision ?? project.updatedAt),
+      ...Object.values(legacyShapes).map((entry) => entry.revision),
+    );
+    nextProjectRevisionRef.current = Math.max(nextProjectRevisionRef.current, storedRevision);
     setProjects(storedProjects);
     if (Object.keys(legacyShapes).length > 0) {
+      projectShapesByIdRef.current = legacyShapes;
       setProjectShapesById(legacyShapes);
       Object.entries(legacyShapes).forEach(([projectId, entry]) => {
         const project = storedProjects.find((candidate) => candidate.id === projectId);
@@ -657,30 +676,36 @@ export default function Home() {
     if (!mounted || !activeProjectId) return;
     const activeProject = projects.find((project) => project.id === activeProjectId);
     if (!activeProject) return;
-    const cached = projectShapesById[activeProjectId];
+    const cached = projectShapesByIdRef.current[activeProjectId] ?? projectShapesById[activeProjectId];
+    // Once this tab has accepted a local edit, the live in-memory scene is authoritative.
+    // A thumbnail/projects metadata rerender must not trigger another read from IndexedDB.
+    if (locallyEditedProjectIdsRef.current.has(activeProjectId)) return;
     if (cached && cached.revision >= (activeProject.revision ?? 0)) return;
 
     let canceled = false;
+    const loadGeneration = projectShapeLoadGenerationRef.current[activeProjectId] ?? 0;
     void loadProjectShapes(activeProjectId)
       .then((record) => {
-        if (canceled) return;
+        if (canceled || !projectShapeLoadIsCurrent(
+          loadGeneration,
+          projectShapeLoadGenerationRef.current[activeProjectId] ?? 0,
+          locallyEditedProjectIdsRef.current.has(activeProjectId),
+        )) return;
         const loadedRevision = record?.revision ?? 0;
         const revision = Math.max(activeProject.revision ?? 0, loadedRevision, 1);
+        nextProjectRevisionRef.current = Math.max(nextProjectRevisionRef.current, revision);
         const loadedEntry = projectShapeCacheEntry(Math.max(loadedRevision, 1), record?.shapes ?? [], record?.history, record?.historyIndex, record?.assets);
         const entry = loadedEntry.revision === revision ? loadedEntry : { ...loadedEntry, revision };
-        setProjectShapesById((current) => {
-          // IndexedDB reads are asynchronous. A local edit/import can update the live
-          // cache while this older read is still in flight; never let that stale read
-          // replace newer in-memory shapes. Bump the preserved entry to the requested
-          // project revision so this effect does not immediately retry the same load.
-          const existing = current[activeProjectId];
-          const reconciled = reconcileLoadedProjectShapeCacheEntry(existing, entry, loadedRevision);
-          if (reconciled === existing) return current;
-          return {
-            ...current,
-            [activeProjectId]: reconciled,
-          };
-        });
+        // Recheck local edit state and the live cache immediately before applying the
+        // asynchronous read. The editor's snapshot always wins over a late disk read.
+        if (locallyEditedProjectIdsRef.current.has(activeProjectId)) return;
+        const existing = projectShapesByIdRef.current[activeProjectId];
+        const reconciled = reconcileLoadedProjectShapeCacheEntry(existing, entry, loadedRevision);
+        if (reconciled !== existing) {
+          const nextCache = { ...projectShapesByIdRef.current, [activeProjectId]: reconciled };
+          projectShapesByIdRef.current = nextCache;
+          setProjectShapesById(nextCache);
+        }
         if (record && !record.skfPackage && loadedRevision > 0) {
           // Migrate the data at the revision it was actually read from disk. Using the
           // newer project metadata revision here can let stale shapes outrank a live edit.
@@ -692,15 +717,14 @@ export default function Home() {
       .catch((error) => {
         if (!canceled) {
           setDashboardNotice(error instanceof Error ? error.message : "Could not load project shapes");
-          setProjectShapesById((current) => {
-            // A failed background read must not erase a project that has already
-            // received live editor changes while the read was pending.
-            if (current[activeProjectId]) return current;
-            return {
-              ...current,
+          if (!projectShapesByIdRef.current[activeProjectId] && !locallyEditedProjectIdsRef.current.has(activeProjectId)) {
+            const nextCache = {
+              ...projectShapesByIdRef.current,
               [activeProjectId]: projectShapeCacheEntry(activeProject.revision ?? Date.now(), []),
             };
-          });
+            projectShapesByIdRef.current = nextCache;
+            setProjectShapesById(nextCache);
+          }
         }
       });
     return () => {
@@ -849,19 +873,26 @@ export default function Home() {
     placementWorkplane: PlacementWorkplane;
     sketchPlacementWorkplane: PlacementWorkplane;
   }) => {
-    const revision = Math.max(Date.now(), nextProjectRevisionRef.current + 1);
+    // Mark the project as locally edited before scheduling persistence. Any IndexedDB
+    // read that started earlier is now obsolete and must not rehydrate this project.
+    locallyEditedProjectIdsRef.current.add(snapshot.projectId);
+    projectShapeLoadGenerationRef.current[snapshot.projectId] =
+      (projectShapeLoadGenerationRef.current[snapshot.projectId] ?? 0) + 1;
+
+    const existingEntry = projectShapesByIdRef.current[snapshot.projectId];
+    const projectRevision = projectsRef.current.find((project) => project.id === snapshot.projectId)?.revision ?? 0;
+    const revision = Math.max(
+      Date.now(),
+      nextProjectRevisionRef.current + 1,
+      (existingEntry?.revision ?? 0) + 1,
+      projectRevision + 1,
+    );
     nextProjectRevisionRef.current = revision;
     const entry = projectShapeCacheEntryFromEditor(revision, snapshot.shapes, snapshot.history, snapshot.historyIndex, snapshot.assets);
-    setProjectShapesById((current) => {
-      const existing = current[snapshot.projectId];
-      if (existing && existing.revision > revision) {
-        return current;
-      }
-      return {
-        ...current,
-        [snapshot.projectId]: entry,
-      };
-    });
+    const nextCache = { ...projectShapesByIdRef.current, [snapshot.projectId]: entry };
+    // Update the live ref synchronously so concurrent callbacks cannot see an older scene.
+    projectShapesByIdRef.current = nextCache;
+    setProjectShapesById(nextCache);
 
     const previousSave = projectShapeSaveQueuesRef.current[snapshot.projectId] ?? Promise.resolve();
     const saveContext: ProjectShapeSaveContext = {

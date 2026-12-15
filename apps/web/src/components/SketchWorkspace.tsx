@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronUp, CornerDownRight, Home, Link, Link2Off, LockKeyhole, LockKeyholeOpen, Minus, Plus, Split, Trash2, Waves } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { SnapGridControl } from "@/components/workplane/ShapeInspector";
 import { DEFAULT_LINE_WIDTH } from "@/lib/sketchLine";
 import { SketchRevolvePreview } from "@/components/SketchRevolvePreview";
@@ -29,6 +29,8 @@ type SketchWorkspaceProps = {
   revolvePreviewPositions?: number[] | null;
   lineWidth?: number | null;
   onLineWidthChange?: (width: number | null) => void;
+  onRoundCorners: (radius: number) => void;
+  onShowDimensionsChange: (show: boolean) => void;
   referenceShapes: WorkplaneShape[];
   tool: SketchTool;
   activePointId: string | null;
@@ -474,6 +476,8 @@ export function SketchWorkspace({
   revolvePreviewPositions = null,
   lineWidth = null,
   onLineWidthChange,
+  onRoundCorners,
+  onShowDimensionsChange,
   referenceShapes,
   tool,
   activePointId,
@@ -506,6 +510,7 @@ export function SketchWorkspace({
   const [pan, setPan] = useState({ x: 0, z: 0 });
   const [hover, setHover] = useState<{ x: number; z: number } | null>(null);
   const [refinePreview, setRefinePreview] = useState<{ segmentId: string; placement: SketchSegmentPlacement } | null>(null);
+  const [cornerRadius, setCornerRadius] = useState(2);
   const [pointerAction, setPointerAction] = useState<PointerAction | null>(null);
   const [svgSize, setSvgSize] = useState({ width: 0, height: 0 });
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -739,10 +744,16 @@ export function SketchWorkspace({
     setPointerAction(null);
   };
 
-  const handleWheel = (event: ReactWheelEvent<SVGSVGElement>) => {
-    event.preventDefault();
-    setZoom((current) => clamp(current * (event.deltaY > 0 ? 0.88 : 1.14), 0.75, 6));
-  };
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (event.cancelable) event.preventDefault();
+      setZoom((current) => clamp(current * (event.deltaY > 0 ? 0.88 : 1.14), 0.75, 6));
+    };
+    svg.addEventListener("wheel", handleWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", handleWheel);
+  }, []);
 
   const beginEntityDrag = (event: ReactPointerEvent<SVGElement>, action: PointerAction) => {
     if (event.button !== 0) return;
@@ -792,20 +803,52 @@ export function SketchWorkspace({
   return (
     <main className="sketch-workspace-stage">
       <div className="sketch-mode-badge">{operation === "revolve" ? "Revolve sketch" : "Sketch view"}</div>
-      {operation === "revolve" ? <SketchRevolvePreview positions={revolvePreviewPositions} /> : (
-        <div style={{ position: "absolute", top: 16, right: 16, zIndex: 5, width: 220, padding: 12, borderRadius: 10, background: "#fff", color: "#17324d", border: "1px solid #cfdde8", boxShadow: "0 4px 14px rgba(0,0,0,.12)", fontSize: 14 }}>
-          <label style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 700 }}>
-            <input type="checkbox" checked={lineWidth !== null} onChange={(event) => onLineWidthChange?.(event.currentTarget.checked ? DEFAULT_LINE_WIDTH : null)} />
-            Line only (no fill)
-          </label>
-          {lineWidth !== null ? (
-            <label style={{ display: "block", marginTop: 10 }}>
-              Line width: {lineWidth} mm
-              <input type="range" min={1} max={10} step={0.5} value={lineWidth} style={{ width: "100%" }} onChange={(event) => onLineWidthChange?.(Number(event.currentTarget.value))} />
+      {operation === "revolve" ? <SketchRevolvePreview positions={revolvePreviewPositions} /> : null}
+      <div style={{ position: "absolute", top: 16, right: 16, zIndex: 5, width: 250, padding: 12, borderRadius: 10, background: "#fff", color: "#17324d", border: "1px solid #cfdde8", boxShadow: "0 4px 14px rgba(0,0,0,.12)", fontSize: 14 }}>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 700 }}>
+          <input
+            type="checkbox"
+            checked={workspace.showSketchDimensions !== false}
+            onChange={(event) => onShowDimensionsChange(event.currentTarget.checked)}
+          />
+          Show sketch dimensions
+        </label>
+        {operation !== "revolve" ? (
+          <>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 700, marginTop: 10 }}>
+              <input type="checkbox" checked={lineWidth !== null} onChange={(event) => onLineWidthChange?.(event.currentTarget.checked ? DEFAULT_LINE_WIDTH : null)} />
+              Line only (no fill)
             </label>
-          ) : null}
-        </div>
-      )}
+            {lineWidth !== null ? (
+              <label style={{ display: "block", marginTop: 10 }}>
+                Line width: {lineWidth} mm
+                <input type="range" min={1} max={10} step={0.5} value={lineWidth} style={{ width: "100%" }} onChange={(event) => onLineWidthChange?.(Number(event.currentTarget.value))} />
+              </label>
+            ) : null}
+          </>
+        ) : null}
+        <label style={{ display: "block", marginTop: 12, fontWeight: 700 }}>
+          Corner radius: {cornerRadius.toFixed(1)} mm
+          <input
+            aria-label="Corner radius"
+            type="range"
+            min={0.5}
+            max={10}
+            step={0.5}
+            value={cornerRadius}
+            style={{ width: "100%" }}
+            onChange={(event) => setCornerRadius(Number(event.currentTarget.value))}
+          />
+        </label>
+        <button
+          type="button"
+          className="sketch-round-corners-button"
+          onClick={() => onRoundCorners(cornerRadius)}
+          disabled={profile.points.length < 3 || !profile.segments.length}
+        >
+          Round all corners
+        </button>
+      </div>
       <div className="camera-controls sketch-camera-controls" aria-label="Sketch view controls">
         <button aria-label="Reset sketch view" onClick={() => { setZoom(1); setPan({ x: 0, z: 0 }); }}><Home size={28} /></button>
         <button aria-label="Zoom in" onClick={() => setZoom((value) => clamp(value * 1.25, 0.75, 6))}><Plus size={33} /></button>
@@ -826,7 +869,6 @@ export function SketchWorkspace({
             if (!pointerAction) setHover(null);
             setRefinePreview(null);
           }}
-          onWheel={handleWheel}
           onContextMenu={(event) => event.preventDefault()}
           onDragOver={(event) => {
             if (!event.dataTransfer.types.includes("application/x-sketchforge-sketch-primitive")) return;
@@ -983,20 +1025,22 @@ export function SketchWorkspace({
               pointerEvents="none"
             />
           ) : null}
-          <g className="sketch-segment-dimensions" pointerEvents="none">
-            {selected?.kind === "multiple" ? null : displayProfile.segments.map((segment) => {
-              const dimension = segmentDimension(segment, pointById);
-              if (!dimension) return null;
-              const label = formatDimension(dimension.length, workspace.accuracy);
-              const pill = dimensionPillSize(label, screenUnit, 18);
-              return (
-                <g key={`dimension-${segment.id}`} transform={`translate(${dimension.midpoint.x} ${dimension.midpoint.z - labelOffset})`}>
-                  <rect x={-pill.width / 2} y={-pill.height / 2} width={pill.width} height={pill.height} rx={pill.radius} />
-                  <text y={5 * screenUnit} fontSize={13 * screenUnit}>{label}</text>
-                </g>
-              );
-            })}
-          </g>
+          {workspace.showSketchDimensions !== false ? (
+            <g className="sketch-segment-dimensions" pointerEvents="none">
+              {selected?.kind === "multiple" ? null : displayProfile.segments.map((segment) => {
+                const dimension = segmentDimension(segment, pointById);
+                if (!dimension) return null;
+                const label = formatDimension(dimension.length, workspace.accuracy);
+                const pill = dimensionPillSize(label, screenUnit, 18);
+                return (
+                  <g key={`dimension-${segment.id}`} transform={`translate(${dimension.midpoint.x} ${dimension.midpoint.z - labelOffset})`}>
+                    <rect x={-pill.width / 2} y={-pill.height / 2} width={pill.width} height={pill.height} rx={pill.radius} />
+                    <text y={5 * screenUnit} fontSize={13 * screenUnit}>{label}</text>
+                  </g>
+                );
+              })}
+            </g>
+          ) : null}
           {selectedGeometryBounds && tool === "select" ? (() => {
             const widthLabel = formatDimension(selectedGeometryBounds.width, workspace.accuracy);
             const depthLabel = formatDimension(selectedGeometryBounds.depth, workspace.accuracy);
@@ -1023,14 +1067,18 @@ export function SketchWorkspace({
                     beginEntityDrag(event, { kind: "move-selection", pointerId: event.pointerId, origin: point, current: point, startPoints });
                   }}
                 />
-                <g className="sketch-geometry-dimension" pointerEvents="none" transform={`translate(${selectedGeometryBounds.cx} ${selectedGeometryBounds.minZ - labelOffset})`}>
-                  <rect x={-widthPill.width / 2} y={-widthPill.height / 2} width={widthPill.width} height={widthPill.height} rx={widthPill.radius} />
-                  <text y={5 * screenUnit} fontSize={13 * screenUnit}>{widthLabel}</text>
-                </g>
-                <g className="sketch-geometry-dimension" pointerEvents="none" transform={`translate(${selectedGeometryBounds.maxX + 34 * screenUnit} ${selectedGeometryBounds.cz})`}>
-                  <rect x={-depthPill.width / 2} y={-depthPill.height / 2} width={depthPill.width} height={depthPill.height} rx={depthPill.radius} />
-                  <text y={5 * screenUnit} fontSize={13 * screenUnit}>{depthLabel}</text>
-                </g>
+                {workspace.showSketchDimensions !== false ? (
+                  <>
+                    <g className="sketch-geometry-dimension" pointerEvents="none" transform={`translate(${selectedGeometryBounds.cx} ${selectedGeometryBounds.minZ - labelOffset})`}>
+                      <rect x={-widthPill.width / 2} y={-widthPill.height / 2} width={widthPill.width} height={widthPill.height} rx={widthPill.radius} />
+                      <text y={5 * screenUnit} fontSize={13 * screenUnit}>{widthLabel}</text>
+                    </g>
+                    <g className="sketch-geometry-dimension" pointerEvents="none" transform={`translate(${selectedGeometryBounds.maxX + 34 * screenUnit} ${selectedGeometryBounds.cz})`}>
+                      <rect x={-depthPill.width / 2} y={-depthPill.height / 2} width={depthPill.width} height={depthPill.height} rx={depthPill.radius} />
+                      <text y={5 * screenUnit} fontSize={13 * screenUnit}>{depthLabel}</text>
+                    </g>
+                  </>
+                ) : null}
                 {selectionResizeHandles.map((handle) => (
                   <rect
                     key={`selection-handle-${handle.id}`}
@@ -1058,7 +1106,7 @@ export function SketchWorkspace({
             );
           })() : null}
           {activePoint && hover && ["line", "bezier", "smooth"].includes(tool) ? <line className="sketch-preview-line" x1={activePoint.x} y1={activePoint.z} x2={hover.x} y2={hover.z} pointerEvents="none" /> : null}
-          {activePoint && hover && ["line", "bezier", "smooth"].includes(tool) ? (
+          {workspace.showSketchDimensions !== false && activePoint && hover && ["line", "bezier", "smooth"].includes(tool) ? (
             <g className="sketch-segment-dimensions preview" pointerEvents="none" transform={`translate(${(activePoint.x + hover.x) / 2} ${(activePoint.z + hover.z) / 2 - labelOffset})`}>
               {(() => {
                 const pill = dimensionPillSize(previewLabel, screenUnit, 18);
@@ -1148,7 +1196,9 @@ export function SketchWorkspace({
                 height={selectedImage.depth}
                 pointerEvents="none"
               />
-              <g className="sketch-image-dimension width" pointerEvents="none" transform={`translate(${selectedImage.x} ${selectedImageBounds.minZ - labelOffset})`}>
+              {workspace.showSketchDimensions !== false ? (
+                <>
+                  <g className="sketch-image-dimension width" pointerEvents="none" transform={`translate(${selectedImage.x} ${selectedImageBounds.minZ - labelOffset})`}>
                 {(() => {
                   const label = formatDimension(selectedImage.width, workspace.accuracy);
                   const pill = dimensionPillSize(label, screenUnit, 18);
@@ -1159,8 +1209,8 @@ export function SketchWorkspace({
                     </>
                   );
                 })()}
-              </g>
-              <g className="sketch-image-dimension depth" pointerEvents="none" transform={`translate(${selectedImageBounds.maxX + 34 * screenUnit} ${selectedImage.z})`}>
+                  </g>
+                  <g className="sketch-image-dimension depth" pointerEvents="none" transform={`translate(${selectedImageBounds.maxX + 34 * screenUnit} ${selectedImage.z})`}>
                 {(() => {
                   const label = formatDimension(selectedImage.depth, workspace.accuracy);
                   const pill = dimensionPillSize(label, screenUnit, 18);
@@ -1171,7 +1221,9 @@ export function SketchWorkspace({
                     </>
                   );
                 })()}
-              </g>
+                  </g>
+                </>
+              ) : null}
               {imageResizeHandles.map((handle) => (
                 <rect
                   key={handle.id}

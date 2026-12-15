@@ -8682,3 +8682,38 @@ html[data-theme="dark"] .nameplate-fillet-coachmark {
 .toolbar-icon:disabled .combine-icon {
   opacity: 0.3;
 }
+
+/* Sketch corner-rounding control in the 2D editor utility panel. */
+.sketch-round-corners-button {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid #bcdce8;
+  border-radius: 7px;
+  color: #17405d;
+  background: #e7f5fb;
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.sketch-round-corners-button:hover:not(:disabled) {
+  background: #d7eff8;
+  border-color: #82bfd4;
+}
+
+.sketch-round-corners-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+html[data-theme="dark"] .sketch-round-corners-button {
+  color: #d5effb;
+  background: #173b4c;
+  border-color: #34687b;
+}
+
+html[data-theme="dark"] .sketch-round-corners-button:hover:not(:disabled) {
+  background: #20546b;
+}

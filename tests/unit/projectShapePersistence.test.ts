@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { editorHistoryEntry } from "@/lib/editorHistory";
-import { compactProjectShapeState, hydrateProjectShapeState, reconcileLoadedProjectShapeCacheEntry } from "@/lib/projectShapePersistence";
+import { compactProjectShapeState, hydrateProjectShapeState, projectShapeLoadIsCurrent, reconcileLoadedProjectShapeCacheEntry } from "@/lib/projectShapePersistence";
 import type { WorkplaneShape } from "@/types/sketchforge";
 
 function importedShape(): WorkplaneShape {
@@ -30,6 +30,12 @@ function importedShape(): WorkplaneShape {
 }
 
 describe("project shape persistence resources", () => {
+  it("accepts only the latest background read when the project has no local edits", () => {
+    expect(projectShapeLoadIsCurrent(4, 4, false)).toBe(true);
+    expect(projectShapeLoadIsCurrent(4, 5, false)).toBe(false);
+    expect(projectShapeLoadIsCurrent(4, 4, true)).toBe(false);
+  });
+
   it("preserves a newer live cache entry when an older IndexedDB read finishes late", () => {
     const live = { revision: 20, shapes: [importedShape()] };
     const staleLoaded = { revision: 30, shapes: [] as WorkplaneShape[] };

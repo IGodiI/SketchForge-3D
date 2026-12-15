@@ -4,7 +4,7 @@ import { withCyrillic } from "@/lib/fontFallback";
 import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, Hexagon as HexagonIcon, RotateCcwSquare, Square as SquareIcon, Triangle as TriangleIcon, X } from "lucide-react";
 import type manifoldModule from "manifold-3d";
 import type { ManifoldToplevel } from "manifold-3d";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ADDITION, Brush, Evaluator, HOLLOW_INTERSECTION, HOLLOW_SUBTRACTION, INTERSECTION, SUBTRACTION, type CSGOperation } from "three-bvh-csg";
 import * as THREE from "three";
 import { TextGeometry } from "three/examples/jsm/geometries/TextGeometry.js";
@@ -99,6 +99,7 @@ import { importedShapeFromObj } from "@/lib/objImport";
 import { attachProjectAsset, dedupeProjectAssets, projectAssetFromBytes, sourceFormatForFileName } from "@/lib/projectAssets";
 import { findSketchOutlineIntersection } from "@/lib/sketchProfileValidation";
 import { addLineIntersectionPoints, splitSketchSegment } from "@/lib/sketchPointRefinement";
+import { roundSketchProfileCorners } from "@/lib/sketchCorners";
 import { straightenAngle } from "@/lib/straighten";
 import { expandBundles, renewBundleIds } from "@/lib/bundle";
 import { buildSketchLineMesh } from "@/lib/sketchLine";
@@ -5555,6 +5556,7 @@ export function SketchForgeEditor({
   const placementWorkplaneRef = useRef(placementWorkplane);
   const noticeRef = useRef(notice);
   const projectInfoRef = useRef({ projectId: projectId ?? null, projectName, projectCreatedAt });
+  const latestProjectIdRef = useRef<string | null>(projectId ?? null);
   const historyIndexRef = useRef(historyIndex);
   const historyRef = useRef(history);
   const historyLimitRef = useRef(workspaceSettings.historyLimit);
@@ -5564,6 +5566,9 @@ export function SketchForgeEditor({
   const [projectInteractionActive, setProjectInteractionActive] = useState(false);
   const [toolbarMode, setToolbarMode] = useState<ToolbarMode>("geometry");
   const [sketchActive, setSketchActive] = useState(false);
+  const [sketchFinishing, setSketchFinishing] = useState(false);
+  const sketchSessionRef = useRef(0);
+  const sketchFinishingRef = useRef(false);
   const [activeSketchWorkplane, setActiveSketchWorkplane] = useState<PlacementWorkplane>(
     () => normalizePlacementWorkplane(initialPlacementWorkplane, initialPlacementElevation),
   );
@@ -5576,6 +5581,10 @@ export function SketchForgeEditor({
   const sketchRevolveUpdateTimerRef = useRef(new Map<string, number>());
   const [sketchTool, setSketchTool] = useState<SketchTool>("line");
   const [sketchProfile, setSketchProfile] = useState<SketchProfile>(() => emptySketchProfile());
+  const sketchProfileRef = useRef(sketchProfile);
+  useLayoutEffect(() => {
+    sketchProfileRef.current = sketchProfile;
+  }, [sketchProfile]);
   const [sketchHistory, setSketchHistory] = useState<SketchProfile[]>([emptySketchProfile()]);
   const [sketchHistoryIndex, setSketchHistoryIndex] = useState(0);
   const sketchHistoryRef = useRef(sketchHistory);
@@ -5865,8 +5874,15 @@ export function SketchForgeEditor({
     noticeRef.current = notice;
   }, [notice]);
 
-  useEffect(() => {
-    projectInfoRef.current = { projectId: projectId ?? null, projectName, projectCreatedAt };
+  useLayoutEffect(() => {
+    const nextProjectId = projectId ?? null;
+    if (projectInfoRef.current.projectId !== nextProjectId) {
+      sketchSessionRef.current += 1;
+      sketchFinishingRef.current = false;
+      setSketchFinishing(false);
+    }
+    latestProjectIdRef.current = nextProjectId;
+    projectInfoRef.current = { projectId: nextProjectId, projectName, projectCreatedAt };
   }, [projectCreatedAt, projectId, projectName]);
 
   useEffect(() => {
@@ -6384,6 +6400,7 @@ export function SketchForgeEditor({
 
   const commitSketchProfile = useCallback(
     (next: SketchProfile, message?: string) => {
+      if (sketchFinishingRef.current) return;
       const snapshot = cloneSketchProfile(addLineIntersectionPoints(next, createLocalId));
       const current = sketchHistoryRef.current;
       const currentIndex = Math.min(sketchHistoryIndexRef.current, Math.max(0, current.length - 1));
@@ -6410,6 +6427,9 @@ export function SketchForgeEditor({
     revolveSettings?: Partial<SketchRevolveSettings>,
     workplaneOverride?: PlacementWorkplane,
   ) => {
+    sketchSessionRef.current += 1;
+    sketchFinishingRef.current = false;
+    setSketchFinishing(false);
     const initial = cloneSketchProfile(profile ?? emptySketchProfile());
     setWorkplaneMode(false);
     setActiveSketchWorkplane(normalizePlacementWorkplane(workplaneOverride ?? placementWorkplaneRef.current));
@@ -6471,6 +6491,9 @@ export function SketchForgeEditor({
   }, [beginSketch, selectedShape, selectedShapes.length]);
 
   const cancelSketch = useCallback(() => {
+    sketchSessionRef.current += 1;
+    sketchFinishingRef.current = false;
+    setSketchFinishing(false);
     setSketchActive(false);
     setSketchActivePointId(null);
     setSketchSelection(null);
@@ -6482,6 +6505,7 @@ export function SketchForgeEditor({
   }, []);
 
   const sketchUndo = useCallback(() => {
+    if (sketchFinishingRef.current) return;
     const currentHistory = sketchHistoryRef.current;
     const currentIndex = sketchHistoryIndexRef.current;
     if (currentIndex <= 0) {
@@ -6498,6 +6522,7 @@ export function SketchForgeEditor({
   }, []);
 
   const sketchRedo = useCallback(() => {
+    if (sketchFinishingRef.current) return;
     const currentHistory = sketchHistoryRef.current;
     const currentIndex = sketchHistoryIndexRef.current;
     if (currentIndex >= currentHistory.length - 1) {
@@ -6555,6 +6580,18 @@ export function SketchForgeEditor({
     setSketchMeasurement(null);
     setNotice("Sketch measurement removed");
   }, []);
+
+  const roundAllSketchCorners = useCallback((radius: number) => {
+    if (sketchFinishingRef.current) return;
+    const result = roundSketchProfileCorners(sketchProfileRef.current, radius, createLocalId);
+    if (result.roundedCorners === 0) {
+      setNotice("No sharp connected line corners found to round");
+      return;
+    }
+    commitSketchProfile(result.profile, `Rounded ${result.roundedCorners} sketch corners`);
+    setSketchActivePointId(null);
+    setSketchSelection(null);
+  }, [commitSketchProfile]);
 
   const connectSketchPoint = useCallback(
     (pointId: string, profile = sketchProfile) => {
@@ -6943,35 +6980,89 @@ export function SketchForgeEditor({
   }, [commitSketchProfile, sketchProfile]);
 
   const finishSketch = useCallback(async () => {
-    const existing = editingSketchShapeId ? shapes.find((shape) => shape.id === editingSketchShapeId) ?? null : null;
+    if (sketchFinishingRef.current) return;
+
+    const sessionId = sketchSessionRef.current;
+    const sourceProjectId = latestProjectIdRef.current;
+    const profileSnapshot = cloneSketchProfile(sketchProfile);
+    const profileFingerprint = JSON.stringify(profileSnapshot);
+    const editingId = editingSketchShapeId;
+    const existing = editingId ? shapesRef.current.find((shape) => shape.id === editingId) ?? null : null;
+    if (editingId && !existing) {
+      setNotice("The object being edited is no longer in this project. Reopen its sketch and try again.");
+      return;
+    }
+    const existingFingerprint = existing ? projectShapesFingerprint([existing]) : null;
+    const operation = sketchOperation;
+    const revolveSettings = { ...sketchRevolveSettings };
+    const lineWidth = sketchLineWidth;
+    const workplane = activeSketchWorkplane;
     const height = existing?.height ?? 10;
-    let resolved: WorkplaneShape | null;
+
+    sketchFinishingRef.current = true;
+    setSketchFinishing(true);
+    setNotice("Building exact sketch geometry…");
+
+    const sessionIsCurrent = () =>
+      sketchSessionRef.current === sessionId &&
+      latestProjectIdRef.current === sourceProjectId;
+
     try {
-      if (sketchOperation === "revolve") {
-        resolved = await shapeFromRevolvedSketchProfile(sketchProfile, sketchRevolveSettings, existing);
+      let resolved: WorkplaneShape | null;
+      if (operation === "revolve") {
+        resolved = await shapeFromRevolvedSketchProfile(profileSnapshot, revolveSettings, existing);
       } else {
-        setNotice("Building exact sketch geometry…");
-        const extrusion = sketchLineWidth
-          ? await shapeFromLineSketch(sketchProfile, sketchLineWidth, height, existing)
-          : await cadShapeFromSketchProfile({ ...sketchProfile, lineWidth: undefined }, height, existing);
-        resolved = placeSketchExtrusion(extrusion, activeSketchWorkplane, existing);
+        const extrusion = lineWidth
+          ? await shapeFromLineSketch(profileSnapshot, lineWidth, height, existing)
+          : await cadShapeFromSketchProfile({ ...profileSnapshot, lineWidth: undefined }, height, existing);
+        resolved = placeSketchExtrusion(extrusion, workplane, existing);
       }
+
+      if (!sessionIsCurrent()) return;
+      if (JSON.stringify(sketchProfileRef.current) !== profileFingerprint) {
+        setNotice("The sketch changed while its 3D model was being built. Finish the sketch again.");
+        return;
+      }
+      if (!resolved) {
+        setNotice("Close at least one profile before finishing the sketch");
+        return;
+      }
+
+      const currentShapes = shapesRef.current;
+      if (existing) {
+        const currentTarget = currentShapes.find((shape) => shape.id === existing.id);
+        if (!currentTarget || projectShapesFingerprint([currentTarget]) !== existingFingerprint) {
+          setNotice("The object changed while its sketch was being built. Reopen the sketch and try again.");
+          return;
+        }
+      }
+
+      // Merge into the latest scene, not the state captured before the asynchronous CAD build.
+      const nextShapes = existing
+        ? currentShapes.map((shape) => (shape.id === existing.id ? resolved : shape))
+        : [...currentShapes, resolved];
+      const action = operation === "revolve" ? "Revolve sketch" : "Sketch";
+      commitShapes(
+        nextShapes,
+        resolved.id,
+        existing ? `${action} updated` : operation === "revolve" ? "Revolved sketch created" : "Exact sketch created at 10 mm height",
+      );
+      setSketchActive(false);
+      setSketchRevolvePreview(null);
+      setEditingSketchShapeId(null);
+      setToolbarMode("geometry");
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : `The sketch profile cannot be ${sketchOperation === "revolve" ? "revolved" : "extruded"} to 3D`);
-      return;
+      if (sessionIsCurrent()) {
+        setNotice(error instanceof Error ? error.message : `The sketch profile cannot be ${operation === "revolve" ? "revolved" : "extruded"} to 3D`);
+      }
+    } finally {
+      // A cancelled or superseded build must not unlock a newer sketch session.
+      if (sketchSessionRef.current === sessionId) {
+        sketchFinishingRef.current = false;
+        setSketchFinishing(false);
+      }
     }
-    if (!resolved) {
-      setNotice("Close at least one profile before finishing the sketch");
-      return;
-    }
-    const nextShapes = existing ? shapes.map((shape) => (shape.id === existing.id ? resolved : shape)) : [...shapes, resolved];
-    const action = sketchOperation === "revolve" ? "Revolve sketch" : "Sketch";
-    commitShapes(nextShapes, resolved.id, existing ? `${action} updated` : sketchOperation === "revolve" ? "Revolved sketch created" : "Exact sketch created at 10 mm height");
-    setSketchActive(false);
-    setSketchRevolvePreview(null);
-    setEditingSketchShapeId(null);
-    setToolbarMode("geometry");
-  }, [activeSketchWorkplane, commitShapes, editingSketchShapeId, shapes, sketchOperation, sketchProfile, sketchRevolveSettings, sketchLineWidth]);
+  }, [activeSketchWorkplane, commitShapes, editingSketchShapeId, sketchLineWidth, sketchOperation, sketchProfile, sketchRevolveSettings]);
 
   useEffect(() => {
     if (!projectId) {
@@ -6997,11 +7088,35 @@ export function SketchForgeEditor({
     }
     const incoming = initialShapes.map(canonicalizeShape);
     const incomingSerialized = projectShapesFingerprint(incoming);
-    // The parent echoes shapes after a local save; rehydrating that echo can reset active transform state.
-    if (!projectChanged && lastProjectShapesEchoRef.current !== null && incomingSerialized === lastProjectShapesEchoRef.current) {
-      lastProjectShapesSyncRef.current = incomingSerialized;
-      return;
+    const liveSerialized = projectShapesFingerprint(shapesRef.current);
+
+    if (!projectChanged) {
+      // Parent state is an echo of the editor's last publish. Do not rehydrate it:
+      // the local editor already owns that exact scene and history.
+      if (lastProjectShapesEchoRef.current !== null && incomingSerialized === lastProjectShapesEchoRef.current) {
+        lastProjectShapesSyncRef.current = incomingSerialized;
+        return;
+      }
+
+      // Never let an older parent/IndexedDB snapshot replace a local scene that has
+      // changed since the last acknowledged snapshot. This also covers the debounce
+      // window before onProjectShapesChange is published.
+      const localSceneAhead =
+        liveSerialized !== incomingSerialized &&
+        (
+          projectSyncTimerRef.current !== null ||
+          projectInteractionActiveRef.current ||
+          liveSerialized !== lastProjectShapesSyncRef.current ||
+          lastProjectShapesEchoRef.current !== null
+        );
+      if (localSceneAhead) return;
+
+      if (liveSerialized === incomingSerialized) {
+        lastProjectShapesSyncRef.current = incomingSerialized;
+        return;
+      }
     }
+
     lastProjectShapesSyncRef.current = incomingSerialized;
     if (projectSyncTimerRef.current !== null) {
       window.clearTimeout(projectSyncTimerRef.current);
@@ -9171,10 +9286,10 @@ export function SketchForgeEditor({
       } else if (key === "m") {
         event.preventDefault();
         toggleMirrorMode();
-      } else if (event.code === "KeyL" && !event.altKey) {
+      } else if (!shortcut && !event.altKey && event.code === "KeyL") {
         event.preventDefault();
         toggleAlignMode();
-      } else if (event.code === "KeyT" && !event.altKey) {
+      } else if (!shortcut && !event.altKey && event.code === "KeyT") {
         event.preventDefault();
         straightenSelected();
       }
@@ -9252,6 +9367,7 @@ export function SketchForgeEditor({
         sketchTool={sketchTool}
         sketchCanUndo={sketchHistoryIndex > 0}
         sketchCanRedo={sketchHistoryIndex < sketchHistory.length - 1}
+        sketchFinishing={sketchFinishing}
         canEditSketch={selectedShapes.length === 1 && Boolean(selectedShape?.sketchProfile)}
         onStartSketch={(operation) => beginSketch(operation)}
         onEditSketch={beginSketchEdit}
@@ -9304,7 +9420,14 @@ export function SketchForgeEditor({
             profile={sketchProfile}
             operation={sketchOperation}
             lineWidth={sketchLineWidth}
-            onLineWidthChange={setSketchLineWidth}
+            onLineWidthChange={(width) => {
+              if (!sketchFinishingRef.current) setSketchLineWidth(width);
+            }}
+            onRoundCorners={roundAllSketchCorners}
+            onShowDimensionsChange={(show) => updateProjectWorkspaceSettings({
+              workspace: { ...workspaceSettingsRef.current, showSketchDimensions: show },
+              snap: snapGridRef.current,
+            })}
             revolvePreviewPositions={sketchRevolvePreview?.positions ?? null}
             referenceShapes={sketchReferenceShapes.filter((shape) => shape.id !== editingSketchShapeId)}
             tool={sketchTool}
@@ -9567,6 +9690,7 @@ function SecondaryToolbar({
   sketchTool,
   sketchCanUndo,
   sketchCanRedo,
+  sketchFinishing,
   canEditSketch,
   onStartSketch,
   onEditSketch,
@@ -9624,6 +9748,7 @@ function SecondaryToolbar({
   sketchTool: SketchTool;
   sketchCanUndo: boolean;
   sketchCanRedo: boolean;
+  sketchFinishing: boolean;
   canEditSketch: boolean;
   onStartSketch: (operation: SketchOperation) => void;
   onEditSketch: () => void;
@@ -9813,6 +9938,7 @@ function SecondaryToolbar({
     { label: "Union group (Ctrl+G)", icon: UnionShapesIcon, action: onGroup, enabled: canGroup },
     { label: "Ungroup (Ctrl+Shift+G)", icon: SplitShapesIcon, action: onUngroup, enabled: canUngroup },
     { label: "Bundle group (Ctrl+B)", icon: BundleShapesIcon, action: onBundle, enabled: canGroup },
+    { label: "Boolean Intersection", icon: ToolbarIntersectionIcon, action: onIntersect, enabled: canIntersect },
   ];
   const modifyTools = [
     { label: "Align", icon: ToolbarAlignIcon, action: onAlign, enabled: canAlign, active: alignMode },
@@ -10168,9 +10294,9 @@ function SecondaryToolbar({
                 <div className="toolbar-section sketch-finish-section">
                   <div className="toolbar-section-label">Finish</div>
                   <div className="toolbar-section-tools">
-                    <button className="sketch-command-button primary" type="button" onClick={onSketchFinish}>
+                    <button className="sketch-command-button primary" type="button" onClick={onSketchFinish} disabled={sketchFinishing}>
                       <Check />
-                      <span>{sketchOperation === "revolve" ? "Finish revolve" : "Finish sketch"}</span>
+                      <span>{sketchFinishing ? "Building…" : sketchOperation === "revolve" ? "Finish revolve" : "Finish sketch"}</span>
                     </button>
                     <button className="sketch-command-button cancel" type="button" onClick={onSketchCancel}>
                       <X />

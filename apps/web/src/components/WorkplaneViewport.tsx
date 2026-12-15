@@ -2,7 +2,7 @@
 
 import { withCyrillic } from "@/lib/fontFallback";
 import { expandBundles } from "@/lib/bundle";
-import { applyTexture, TEXTURE_READY_EVENT } from "@/lib/textures";
+import { applyTexture, releaseAppliedTexture, TEXTURE_READY_EVENT } from "@/lib/textures";
 import { ChevronLeft, ChevronRight, Home, Minus, MousePointer2, PanelsTopLeft, Plus, Ruler, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type DragEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type SetStateAction, type WheelEvent as ReactWheelEvent } from "react";
 import * as THREE from "three";
@@ -7301,6 +7301,7 @@ function trimSharedShapeMaterialCache() {
     if (!removable) return;
     const [key, entry] = removable;
     sharedShapeMaterialCache.delete(key);
+    releaseAppliedTexture(entry.material);
     entry.material.dispose();
   }
 }
@@ -7325,8 +7326,15 @@ function releaseSharedShapeMaterials(mesh: THREE.Mesh | THREE.LineSegments) {
   mesh.userData.sharedShapeMaterialKeys = [];
   keys.forEach((key) => {
     const entry = sharedShapeMaterialCache.get(key);
-    if (entry) entry.users = Math.max(0, entry.users - 1);
+    if (!entry) return;
+    entry.users = Math.max(0, entry.users - 1);
+    if (entry.users === 0 && entry.material.userData.sketchForgeCustomTexture) {
+      sharedShapeMaterialCache.delete(key);
+      releaseAppliedTexture(entry.material);
+      entry.material.dispose();
+    }
   });
+  trimSharedShapeMaterialCache();
 }
 
 function sharedLineMaterial(color: string, opacity: number, depthWrite = true) {
@@ -7341,6 +7349,7 @@ function sharedLineMaterial(color: string, opacity: number, depthWrite = true) {
 
 function disposeMaterialResource(material: THREE.Material) {
   if (material.userData.cached) return;
+  releaseAppliedTexture(material);
   const map = "map" in material ? (material.map as THREE.Texture | null) : null;
   if (map) map.dispose();
   material.dispose();

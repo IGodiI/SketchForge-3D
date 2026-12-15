@@ -41,8 +41,7 @@ function pathWire(cad: OcctKernel, path: OrderedCadSketchPath) {
   return cad.makeWire(edges);
 }
 
-self.onmessage = async (event: MessageEvent<SketchCadBuildRequest>) => {
-  const request = event.data;
+async function processBuildRequest(request: SketchCadBuildRequest) {
   let cad: OcctKernel | null = null;
   try {
     cad = await kernel();
@@ -64,7 +63,11 @@ self.onmessage = async (event: MessageEvent<SketchCadBuildRequest>) => {
     post({ type: "built", requestId: request.requestId, positions, normals, indices, triangleCount: mesh.triangleCount, brep }, [positions.buffer, normals.buffer, indices.buffer]);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error ?? "The CAD kernel could not build this sketch");
-    post({ type: "error", requestId: request.requestId, message });
+    try {
+      post({ type: "error", requestId: request.requestId, message });
+    } catch {
+      // The worker is already shutting down; there is no live request to notify.
+    }
     if (/memory|WebAssembly|abort/i.test(message)) kernelPromise = null;
   } finally {
     try {
@@ -73,6 +76,12 @@ self.onmessage = async (event: MessageEvent<SketchCadBuildRequest>) => {
       // The arena may already have reset after a kernel error.
     }
   }
+}
+
+let buildQueue: Promise<void> = Promise.resolve();
+self.onmessage = (event: MessageEvent<SketchCadBuildRequest>) => {
+  const request = event.data;
+  buildQueue = buildQueue.catch(() => undefined).then(() => processBuildRequest(request));
 };
 
 export {};

@@ -78,6 +78,8 @@ export type WorkplaneWorkspaceSettings = {
   background: string;
   showShadows: boolean;
   showGrid: boolean;
+  /** Display automatic segment/selection dimension pills while sketching. */
+  showSketchDimensions?: boolean;
   cruiseShapes: boolean;
   selectBeforeMove: boolean;
   zoomSpeed: number;
