@@ -20,16 +20,17 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     environment:
-      name: github-pages-preview
+      name: ${{ github.ref_name == 'main' && 'github-pages' || 'github-pages-preview' }}
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       # Keep the production site at the root and add the tested branch under /preview/.
       - uses: actions/checkout@v4
         with:
-          ref: 2f32e52d442c4e3520427f2965aa130133a6bcdc
+          ref: ${{ github.ref_name == 'main' && 'main' || '2f32e52d442c4e3520427f2965aa130133a6bcdc' }}
           path: production
 
       - uses: actions/checkout@v4
+        if: github.ref_name != 'main'
         with:
           ref: fix/finish-sketch-worker-texture-cleanup
           path: preview-source
@@ -62,10 +63,12 @@ jobs:
           mv apps/web/.next-export "$GITHUB_WORKSPACE/site"
 
       - name: Install preview dependencies
+        if: github.ref_name != 'main'
         working-directory: preview-source
         run: npm ci --ignore-scripts
 
       - name: Prepare preview for GitHub Pages
+        if: github.ref_name != 'main'
         working-directory: preview-source
         env:
           REPO: ${{ github.event.repository.name }}
@@ -76,6 +79,7 @@ jobs:
           sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/preview/\")#g; s#/\\?editor=1#/${REPO}/preview/?editor=1#g" apps/web/src/app/page.tsx
 
       - name: Build preview site
+        if: github.ref_name != 'main'
         working-directory: preview-source
         env:
           STATIC_EXPORT: "true"
