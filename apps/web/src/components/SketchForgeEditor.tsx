@@ -4,7 +4,7 @@ import { withCyrillic } from "@/lib/fontFallback";
 import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, Hexagon as HexagonIcon, RotateCcwSquare, Square as SquareIcon, Triangle as TriangleIcon, X } from "lucide-react";
 import type manifoldModule from "manifold-3d";
 import type { ManifoldToplevel } from "manifold-3d";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ADDITION, Brush, Evaluator, HOLLOW_INTERSECTION, HOLLOW_SUBTRACTION, INTERSECTION, SUBTRACTION, type CSGOperation } from "three-bvh-csg";
 import * as THREE from "three";
 import { TextGeometry } from "three/examples/jsm/geometries/TextGeometry.js";
@@ -5556,7 +5556,6 @@ export function SketchForgeEditor({
   const noticeRef = useRef(notice);
   const projectInfoRef = useRef({ projectId: projectId ?? null, projectName, projectCreatedAt });
   const latestProjectIdRef = useRef<string | null>(projectId ?? null);
-  latestProjectIdRef.current = projectId ?? null;
   const historyIndexRef = useRef(historyIndex);
   const historyRef = useRef(history);
   const historyLimitRef = useRef(workspaceSettings.historyLimit);
@@ -5582,7 +5581,9 @@ export function SketchForgeEditor({
   const [sketchTool, setSketchTool] = useState<SketchTool>("line");
   const [sketchProfile, setSketchProfile] = useState<SketchProfile>(() => emptySketchProfile());
   const sketchProfileRef = useRef(sketchProfile);
-  sketchProfileRef.current = sketchProfile;
+  useLayoutEffect(() => {
+    sketchProfileRef.current = sketchProfile;
+  }, [sketchProfile]);
   const [sketchHistory, setSketchHistory] = useState<SketchProfile[]>([emptySketchProfile()]);
   const [sketchHistoryIndex, setSketchHistoryIndex] = useState(0);
   const sketchHistoryRef = useRef(sketchHistory);
@@ -5872,13 +5873,14 @@ export function SketchForgeEditor({
     noticeRef.current = notice;
   }, [notice]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const nextProjectId = projectId ?? null;
     if (projectInfoRef.current.projectId !== nextProjectId) {
       sketchSessionRef.current += 1;
       sketchFinishingRef.current = false;
       setSketchFinishing(false);
     }
+    latestProjectIdRef.current = nextProjectId;
     projectInfoRef.current = { projectId: nextProjectId, projectName, projectCreatedAt };
   }, [projectCreatedAt, projectId, projectName]);
 
