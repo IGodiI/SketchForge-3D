@@ -18,8 +18,6 @@ import helvetikerBoldFontJson from "three/examples/fonts/helvetiker_bold.typefac
 import optimerBoldFontJson from "three/examples/fonts/optimer_bold.typeface.json";
 import type { AppThemePreference, ResolvedAppTheme } from "@/lib/appTheme";
 import type { ChallengeTutorialId } from "@/lib/challenges";
-import { manifoldModuleSource } from "@/generated/manifoldModuleSource";
-import { manifoldWasmBase64 } from "@/generated/manifoldWasmBase64";
 import { sphereTessellation } from "@/lib/sphereTessellation";
 import { createGearGeometry } from "@/lib/gearGeometry";
 import { regularPolygonFootprintScale } from "@/lib/regularPolygonFootprint";
@@ -793,6 +791,7 @@ function base64ToUint8Array(value: string) {
 }
 
 async function importBundledManifoldModule() {
+  const { manifoldModuleSource } = await import("@/generated/manifoldModuleSource");
   const blobUrl = URL.createObjectURL(new Blob([manifoldModuleSource], { type: "text/javascript" }));
   try {
     return (await import(/* webpackIgnore: true */ blobUrl)) as { default: typeof manifoldModule };
@@ -809,8 +808,9 @@ function getManifoldRuntime() {
     ? importBundledManifoldModule().then((module) => module.default)
     : import(/* webpackIgnore: true */ manifoldScriptUrl).then((module) => (module as { default: typeof manifoldModule }).default);
   manifoldRuntimePromise ??= runtimeModule
-    .then((module) => {
+    .then(async (module) => {
       if (isFileBuild) {
+        const { manifoldWasmBase64 } = await import("@/generated/manifoldWasmBase64");
         return (module as unknown as (config: { wasmBinary: Uint8Array }) => Promise<ManifoldToplevel>)({
           wasmBinary: base64ToUint8Array(manifoldWasmBase64),
         });
