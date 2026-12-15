@@ -7075,11 +7075,35 @@ export function SketchForgeEditor({
     }
     const incoming = initialShapes.map(canonicalizeShape);
     const incomingSerialized = projectShapesFingerprint(incoming);
-    // The parent echoes shapes after a local save; rehydrating that echo can reset active transform state.
-    if (!projectChanged && lastProjectShapesEchoRef.current !== null && incomingSerialized === lastProjectShapesEchoRef.current) {
-      lastProjectShapesSyncRef.current = incomingSerialized;
-      return;
+    const liveSerialized = projectShapesFingerprint(shapesRef.current);
+
+    if (!projectChanged) {
+      // Parent state is an echo of the editor's last publish. Do not rehydrate it:
+      // the local editor already owns that exact scene and history.
+      if (lastProjectShapesEchoRef.current !== null && incomingSerialized === lastProjectShapesEchoRef.current) {
+        lastProjectShapesSyncRef.current = incomingSerialized;
+        return;
+      }
+
+      // Never let an older parent/IndexedDB snapshot replace a local scene that has
+      // changed since the last acknowledged snapshot. This also covers the debounce
+      // window before onProjectShapesChange is published.
+      const localSceneAhead =
+        liveSerialized !== incomingSerialized &&
+        (
+          projectSyncTimerRef.current !== null ||
+          projectInteractionActiveRef.current ||
+          liveSerialized !== lastProjectShapesSyncRef.current ||
+          lastProjectShapesEchoRef.current !== null
+        );
+      if (localSceneAhead) return;
+
+      if (liveSerialized === incomingSerialized) {
+        lastProjectShapesSyncRef.current = incomingSerialized;
+        return;
+      }
     }
+
     lastProjectShapesSyncRef.current = incomingSerialized;
     if (projectSyncTimerRef.current !== null) {
       window.clearTimeout(projectSyncTimerRef.current);
