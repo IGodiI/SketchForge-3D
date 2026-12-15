@@ -3,7 +3,15 @@
 import { Clock3, EllipsisVertical, FileDown, FileUp, FolderKanban, Grid3X3, HomeIcon, List, Palette, Pencil, Plus, RefreshCw, Search, Settings, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { unzipSync, zipSync } from "fflate";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { SketchForgeEditor, importedShapeFromObj, importedShapeFromStl, importedShapeFromSvg } from "@/components/SketchForgeEditor";
+import dynamic from "next/dynamic";
+
+const SketchForgeEditor = dynamic(
+  () => import("@/components/SketchForgeEditor").then((module) => module.SketchForgeEditor),
+  {
+    ssr: false,
+    loading: () => <div className="sketchforge-editor-loading" role="status">Loading 3D workspace…</div>,
+  },
+);
 import ChallengesDashboard from "@/components/official/ChallengesDashboard";
 import { applyAppTheme, readStoredAppTheme, resolveAppTheme, storeAppTheme, type AppThemePreference, type ResolvedAppTheme } from "@/lib/appTheme";
 import type { AppUpdateStatus } from "@/lib/appUpdates";
@@ -1184,10 +1192,10 @@ export default function Home() {
           const parsedShape = isStep
             ? await import("@/lib/stepImport").then(({ importedShapeFromStep }) => importedShapeFromStep(file.name, buffer))
             : isObj
-              ? importedShapeFromObj(file.name, new TextDecoder().decode(bytes))
+              ? await import("@/lib/objImport").then(({ importedShapeFromObj }) => importedShapeFromObj(file.name, new TextDecoder().decode(bytes)))
               : isSvg
-                ? importedShapeFromSvg(file.name, new TextDecoder().decode(bytes))
-                : importedShapeFromStl(file.name, buffer);
+                ? await import("@/lib/svgImport").then(({ importedShapeFromSvg }) => importedShapeFromSvg(file.name, new TextDecoder().decode(bytes)))
+                : await import("@/lib/stlImport").then(({ importedShapeFromStl }) => importedShapeFromStl(file.name, buffer));
           const asset = await projectAssetFromBytes(file.name, sourceFormat, bytes, file.type);
           importedShapes.push(attachProjectAsset(parsedShape, asset.id));
           importedAssets.push(asset);
