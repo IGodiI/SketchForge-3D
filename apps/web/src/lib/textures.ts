@@ -61,7 +61,8 @@ export function textureCanvas(id: TextureId) {
   return canvas;
 }
 
-const pictures = new Map<string, THREE.Texture>();
+type CachedTextureEntry = { texture: THREE.Texture; users: number };
+const textureCache = new Map<string, CachedTextureEntry>();
 export const TEXTURE_READY_EVENT = "sketchforge-texture-ready";
 export type TextureTiling = "repeat" | "mirror";
 
@@ -69,34 +70,54 @@ function wrapping(tiling: TextureTiling) {
   return tiling === "mirror" ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
 }
 
-function pictureTexture(dataUrl: string, tiling: TextureTiling) {
-  const key = `${tiling}|${dataUrl}`;
-  let texture = pictures.get(key);
-  if (!texture) {
-    const image = new Image();
-    const created = new THREE.Texture(image);
-    created.wrapS = created.wrapT = wrapping(tiling);
-    created.colorSpace = THREE.SRGBColorSpace;
-    image.onload = () => {
-      created.needsUpdate = true;
-      window.dispatchEvent(new Event(TEXTURE_READY_EVENT));
-    };
-    image.src = dataUrl;
-    pictures.set(key, created);
-    texture = created;
-  }
+function createPictureTexture(dataUrl: string, tiling: TextureTiling) {
+  const image = new Image();
+  const texture = new THREE.Texture(image);
+  texture.wrapS = texture.wrapT = wrapping(tiling);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  image.onload = () => {
+    texture.needsUpdate = true;
+    window.dispatchEvent(new Event(TEXTURE_READY_EVENT));
+  };
+  image.src = dataUrl;
   return texture;
 }
 
-function patternTexture(id: TextureId, tiling: TextureTiling) {
-  const key = `${id}|${tiling}`;
-  let texture = pictures.get(key);
-  if (!texture) {
-    texture = new THREE.CanvasTexture(textureCanvas(id));
-    texture.wrapS = texture.wrapT = wrapping(tiling);
-    pictures.set(key, texture);
-  }
+function createPatternTexture(id: TextureId, tiling: TextureTiling) {
+  const texture = new THREE.CanvasTexture(textureCanvas(id));
+  texture.wrapS = texture.wrapT = wrapping(tiling);
   return texture;
+}
+
+function retainTextureForMaterial(material: THREE.Material, key: string, create: () => THREE.Texture) {
+  let entry = textureCache.get(key);
+  if (!entry) {
+    entry = { texture: create(), users: 0 };
+    textureCache.set(key, entry);
+  }
+  entry.users += 1;
+  material.userData.sketchForgeTextureCacheKey = key;
+  return entry.texture;
+}
+
+/** Releases the image/GPU texture retained by a material when that material is discarded. */
+export function releaseAppliedTexture(material: THREE.Material) {
+  const key = material.userData.sketchForgeTextureCacheKey as string | undefined;
+  if (!key) return;
+  delete material.userData.sketchForgeTextureCacheKey;
+  delete material.userData.sketchForgeCustomTexture;
+  const entry = textureCache.get(key);
+  if (!entry) return;
+  entry.users = Math.max(0, entry.users - 1);
+  if (entry.users > 0) return;
+  textureCache.delete(key);
+  const image = entry.texture.image;
+  if (typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement) {
+    image.onload = null;
+    image.onerror = null;
+    image.src = "";
+  }
+  entry.texture.dispose();
 }
 
 /** Checks a picture chosen by the user and shrinks it to 256 x 256. */
@@ -104,16 +125,21 @@ export async function readTextureFile(file: File): Promise<string> {
   if (!["image/png", "image/jpeg"].includes(file.type)) throw new Error("Only PNG or JPG pictures.");
   if (file.size > 1024 * 1024) throw new Error("The file must be smaller than 1 MB.");
   const bitmap = await createImageBitmap(file);
-  if (bitmap.width !== bitmap.height || bitmap.width < 64 || bitmap.width > 1024) {
-    throw new Error(`The picture must be square, 64-1024 px. Yours is ${bitmap.width} x ${bitmap.height}.`);
+  try {
+    if (bitmap.width !== bitmap.height || bitmap.width < 64 || bitmap.width > 1024) {
+      throw new Error(`The picture must be square, 64-1024 px. Yours is ${bitmap.width} x ${bitmap.height}.`);
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 256;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("The browser could not prepare the texture image.");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, 256, 256);
+    context.drawImage(bitmap, 0, 0, 256, 256);
+    return canvas.toDataURL("image/png");
+  } finally {
+    bitmap.close();
   }
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 256;
-  const context = canvas.getContext("2d")!;
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, 256, 256);
-  context.drawImage(bitmap, 0, 0, 256, 256);
-  return canvas.toDataURL("image/png");
 }
 
 /** Projects the pattern from three sides, so it works on meshes without UV coordinates. */
@@ -122,12 +148,19 @@ export function applyTexture(
   options: { id: TextureId | "custom"; image?: string; size?: number; angle?: number; offsetX?: number; offsetY?: number; tiling?: TextureTiling; faces?: readonly string[] },
 ) {
   const { id, image, size = 20, angle = 0, offsetX = 0, offsetY = 0 } = options;
+  // A material can only own one retained texture at a time.
+  releaseAppliedTexture(material);
+  delete material.userData.sketchForgeCustomTexture;
   // Built-in patterns join up at their edges; pictures are mirrored unless the user says theirs does.
   const tiling = options.tiling ?? (id === "custom" ? "mirror" : "repeat");
   if (id === "custom" && !image) return;
+  const textureKey = id === "custom" ? `custom|${tiling}|${image}` : `pattern|${id}|${tiling}`;
+  const patternMap = retainTextureForMaterial(material, textureKey, () =>
+    id === "custom" ? createPictureTexture(image!, tiling) : createPatternTexture(id, tiling));
+  material.userData.sketchForgeCustomTexture = id === "custom";
   const radians = (angle * Math.PI) / 180;
   const uniforms = {
-    patternMap: { value: id === "custom" ? pictureTexture(image!, tiling) : patternTexture(id, tiling) },
+    patternMap: { value: patternMap },
     patternFacesPos: { value: new THREE.Vector3(...(["right", "top", "front"] as const).map((face) => (!options.faces || options.faces.includes(face) ? 1 : 0)) as [number, number, number]) },
     patternFacesNeg: { value: new THREE.Vector3(...(["left", "bottom", "back"] as const).map((face) => (!options.faces || options.faces.includes(face) ? 1 : 0)) as [number, number, number]) },
     patternShift: { value: new THREE.Vector2(offsetX, offsetY) },
