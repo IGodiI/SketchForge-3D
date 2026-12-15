@@ -3403,6 +3403,16 @@ button {
   background: var(--background);
 }
 
+.sketchforge-editor-loading {
+  display: grid;
+  width: 100%;
+  min-height: min(60vh, 560px);
+  place-items: center;
+  color: var(--text-secondary, #617789);
+  font-size: 14px;
+  font-weight: 650;
+}
+
 .sketch-workspace-stage {
   position: relative;
   flex: 1;
