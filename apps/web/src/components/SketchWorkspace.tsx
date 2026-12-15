@@ -51,7 +51,7 @@ type SketchWorkspaceProps = {
   onTransformPoints: (points: SketchPoint[], message?: string) => void;
   onMoveHandle: (id: string, handle: "in" | "out", point: { x: number; z: number }) => void;
   onInsertPoint: (segmentId: string, point: { x: number; z: number }, amount: number) => void;
-  onSetPointMode: (id: string, mode: "corner" | "smooth" | "split") => void;
+  onSetPointMode: (ids: string[], mode: "corner" | "smooth" | "split") => void;
   onClearMeasurement: () => void;
 };
 
@@ -587,6 +587,9 @@ export function SketchWorkspace({
   const selectedGeometryPoints = selected?.kind === "multiple"
     ? selected.pointIds.map((id) => pointById.get(id)).filter((point): point is SketchPoint => Boolean(point))
     : [];
+  const selectedPointIds = selected?.kind === "point" && selectedPoint
+    ? [selectedPoint.id]
+    : selectedGeometryPoints.map((point) => point.id);
   const selectedGeometryBounds = boundsForSketchPoints(selectedGeometryPoints);
   const isPointSelected = (id: string) => selected?.kind === "point" ? selected.id === id : selected?.kind === "multiple" ? selected.pointIds.includes(id) : false;
   const isSegmentSelected = (id: string) => selected?.kind === "segment" ? selected.id === id : selected?.kind === "multiple" ? selected.segmentIds.includes(id) : false;
@@ -1215,11 +1218,38 @@ export function SketchWorkspace({
           onDelete={() => onDeleteImage(selectedImage.id)}
         />
       ) : null}
-      {selectedPoint && tool === "select" ? (
-        <div className="sketch-point-actions" aria-label="Point actions">
-          <button type="button" title="Make corner" onClick={() => onSetPointMode(selectedPoint.id, "corner")}><CornerDownRight /><span>Corner</span></button>
-          <button type="button" title="Make smooth" onClick={() => onSetPointMode(selectedPoint.id, "smooth")}><Waves /><span>Smooth</span></button>
-          <button type="button" title="Split handles" onClick={() => onSetPointMode(selectedPoint.id, "split")}><Split /><span>Split</span></button>
+      {tool === "select" && selectedPointIds.length > 0 ? (
+        <div className="sketch-point-actions" aria-label="Selected point actions">
+          {selectedPointIds.length > 1 ? (
+            <span className="sketch-point-actions-count">{selectedPointIds.length} points</span>
+          ) : null}
+          <button
+            className={selectedPointIds.every((id) => pointById.get(id)?.mode === "corner") ? "active" : ""}
+            type="button"
+            title="Make selected points sharp (1)"
+            aria-pressed={selectedPointIds.every((id) => pointById.get(id)?.mode === "corner")}
+            onClick={() => onSetPointMode(selectedPointIds, "corner")}
+          >
+            <CornerDownRight /><span>Corner <kbd>1</kbd></span>
+          </button>
+          <button
+            className={selectedPointIds.every((id) => pointById.get(id)?.mode === "smooth") ? "active" : ""}
+            type="button"
+            title="Make selected points smooth (2)"
+            aria-pressed={selectedPointIds.every((id) => pointById.get(id)?.mode === "smooth")}
+            onClick={() => onSetPointMode(selectedPointIds, "smooth")}
+          >
+            <Waves /><span>Smooth <kbd>2</kbd></span>
+          </button>
+          <button
+            className={selectedPointIds.every((id) => pointById.get(id)?.mode === "split") ? "active" : ""}
+            type="button"
+            title="Split selected curve handles (3)"
+            aria-pressed={selectedPointIds.every((id) => pointById.get(id)?.mode === "split")}
+            onClick={() => onSetPointMode(selectedPointIds, "split")}
+          >
+            <Split /><span>Split <kbd>3</kbd></span>
+          </button>
         </div>
       ) : null}
       <div className="grid-settings">
