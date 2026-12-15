@@ -50,7 +50,7 @@ jobs:
           sed -i "s#^  distDir:#  basePath: \"/${REPO}\",\\n  distDir:#" apps/web/next.config.ts
           grep -rlE '/(assets|occt)/' apps/web/src --include=*.ts --include=*.tsx | xargs -r sed -i -E "s#/(assets|occt)/#/${REPO}/\\1/#g"
           rm -rf apps/web/src/app/api
-          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/\")#g; s#/?editor=1#/${REPO}/?editor=1#g" apps/web/src/app/page.tsx
+          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/\")#g; s#/\\?editor=1#/${REPO}/?editor=1#g" apps/web/src/app/page.tsx
 
       - name: Build production site
         working-directory: production
@@ -74,7 +74,7 @@ jobs:
           sed -i "s#^  distDir:#  basePath: \"/${REPO}/preview\",\\n  distDir:#" apps/web/next.config.ts
           grep -rlE '/(assets|occt)/' apps/web/src --include=*.ts --include=*.tsx | xargs -r sed -i -E "s#/(assets|occt)/#/${REPO}/preview/\\1/#g"
           rm -rf apps/web/src/app/api
-          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/preview/\")#g; s#/?editor=1#/${REPO}/preview/?editor=1#g" apps/web/src/app/page.tsx
+          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/preview/\")#g; s#/\\?editor=1#/${REPO}/preview/?editor=1#g" apps/web/src/app/page.tsx
 
       - name: Build preview site
         working-directory: preview-source
