@@ -99,6 +99,7 @@ import { importedShapeFromObj } from "@/lib/objImport";
 import { attachProjectAsset, dedupeProjectAssets, projectAssetFromBytes, sourceFormatForFileName } from "@/lib/projectAssets";
 import { findSketchOutlineIntersection } from "@/lib/sketchProfileValidation";
 import { addLineIntersectionPoints, splitSketchSegment } from "@/lib/sketchPointRefinement";
+import { roundSketchProfileCorners } from "@/lib/sketchCorners";
 import { straightenAngle } from "@/lib/straighten";
 import { expandBundles, renewBundleIds } from "@/lib/bundle";
 import { buildSketchLineMesh } from "@/lib/sketchLine";
@@ -6580,6 +6581,18 @@ export function SketchForgeEditor({
     setNotice("Sketch measurement removed");
   }, []);
 
+  const roundAllSketchCorners = useCallback((radius: number) => {
+    if (sketchFinishingRef.current) return;
+    const result = roundSketchProfileCorners(sketchProfileRef.current, radius, createLocalId);
+    if (result.roundedCorners === 0) {
+      setNotice("No sharp connected line corners found to round");
+      return;
+    }
+    commitSketchProfile(result.profile, `Rounded ${result.roundedCorners} sketch corners`);
+    setSketchActivePointId(null);
+    setSketchSelection(null);
+  }, [commitSketchProfile]);
+
   const connectSketchPoint = useCallback(
     (pointId: string, profile = sketchProfile) => {
       if (!["line", "bezier", "smooth"].includes(sketchTool)) return profile;
@@ -9410,6 +9423,11 @@ export function SketchForgeEditor({
             onLineWidthChange={(width) => {
               if (!sketchFinishingRef.current) setSketchLineWidth(width);
             }}
+            onRoundCorners={roundAllSketchCorners}
+            onShowDimensionsChange={(show) => updateProjectWorkspaceSettings({
+              workspace: { ...workspaceSettingsRef.current, showSketchDimensions: show },
+              snap: snapGridRef.current,
+            })}
             revolvePreviewPositions={sketchRevolvePreview?.positions ?? null}
             referenceShapes={sketchReferenceShapes.filter((shape) => shape.id !== editingSketchShapeId)}
             tool={sketchTool}
