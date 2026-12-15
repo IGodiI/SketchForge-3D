@@ -3,6 +3,15 @@ import type { WorkplaneShape } from "@/types/sketchforge";
 
 export type ImportedMeshResource = NonNullable<WorkplaneShape["importedMesh"]>;
 
+/** A background read is valid only while no local editor mutation has superseded it. */
+export function projectShapeLoadIsCurrent(
+  requestedGeneration: number,
+  currentGeneration: number,
+  hasLocalEdits: boolean,
+) {
+  return !hasLocalEdits && requestedGeneration === currentGeneration;
+}
+
 export function reconcileLoadedProjectShapeCacheEntry<T extends { revision: number }>(
   existing: T | undefined,
   loaded: T,
