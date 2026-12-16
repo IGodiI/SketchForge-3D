@@ -58,6 +58,7 @@ jobs:
         working-directory: production
         env:
           STATIC_EXPORT: "true"
+          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
         run: |
           npm run copy:occt
           npx next build apps/web
@@ -85,6 +86,7 @@ jobs:
         working-directory: gpt-source
         env:
           STATIC_EXPORT: "true"
+          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}/gpt
         run: |
           npm run copy:occt
           npx next build apps/web
