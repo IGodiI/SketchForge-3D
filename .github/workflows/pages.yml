@@ -59,7 +59,7 @@ jobs:
           sed -i "s#^  distDir:#  basePath: \"/${REPO}\",\\n  distDir:#" apps/web/next.config.ts
           grep -rlE '/(assets|occt)/' apps/web/src --include=*.ts --include=*.tsx | xargs -r sed -i -E "s#/(assets|occt)/#/${REPO}/\\1/#g"
           rm -rf apps/web/src/app/api
-          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/\")#g; s#/\\?editor=1#/${REPO}/?editor=1#g" apps/web/src/app/page.tsx
+          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/\")#g; s#/?editor=1#/${REPO}/?editor=1#g" apps/web/src/app/page.tsx
 
       - name: Build production site
         working-directory: production
@@ -85,7 +85,7 @@ jobs:
           sed -i "s#^  distDir:#  basePath: \"/${REPO}/${SUBPATH}\",\\n  distDir:#" apps/web/next.config.ts
           grep -rlE '/(assets|occt)/' apps/web/src --include=*.ts --include=*.tsx | xargs -r sed -i -E "s#/(assets|occt)/#/${REPO}/${SUBPATH}/\\1/#g"
           rm -rf apps/web/src/app/api
-          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/${SUBPATH}/\")#g; s#/\\?editor=1#/${REPO}/${SUBPATH}/?editor=1#g" apps/web/src/app/page.tsx
+          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/${SUBPATH}/\")#g; s#/?editor=1#/${REPO}/${SUBPATH}/?editor=1#g" apps/web/src/app/page.tsx
 
       - name: Build GPT preview
         if: github.ref_name == 'sketchforge-gpt' || github.ref_name == 'diagnostic/state-rollback-trace'
@@ -112,7 +112,7 @@ jobs:
           sed -i "s#^  distDir:#  basePath: \"/${REPO}/${SUBPATH}\",\\n  distDir:#" apps/web/next.config.ts
           grep -rlE '/(assets|occt)/' apps/web/src --include=*.ts --include=*.tsx | xargs -r sed -i -E "s#/(assets|occt)/#/${REPO}/${SUBPATH}/\\1/#g"
           rm -rf apps/web/src/app/api
-          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/${SUBPATH}/\")#g; s#/\\?editor=1#/${REPO}/${SUBPATH}/?editor=1#g" apps/web/src/app/page.tsx
+          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/${SUBPATH}/\")#g; s#/?editor=1#/${REPO}/${SUBPATH}/?editor=1#g" apps/web/src/app/page.tsx
 
       - name: Build diagnostic preview
         if: github.ref_name == 'diagnostic/state-rollback-trace'
@@ -128,7 +128,10 @@ jobs:
 
       - uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: site
 
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
