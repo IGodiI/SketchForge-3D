@@ -32,7 +32,7 @@ jobs:
           path: production
 
       - uses: actions/checkout@v4
-        if: github.ref_name == 'sketchforge-gpt' || github.ref_name == 'diagnostic/state-rollback-trace' || github.ref_name == 'diagnostic/state-rollback-trace'
+        if: github.ref_name == 'sketchforge-gpt' || github.ref_name == 'diagnostic/state-rollback-trace'
         with:
           ref: sketchforge-gpt
           path: gpt-source
@@ -112,7 +112,7 @@ jobs:
           sed -i "s#^  distDir:#  basePath: \"/${REPO}/${SUBPATH}\",\\n  distDir:#" apps/web/next.config.ts
           grep -rlE '/(assets|occt)/' apps/web/src --include=*.ts --include=*.tsx | xargs -r sed -i -E "s#/(assets|occt)/#/${REPO}/${SUBPATH}/\\1/#g"
           rm -rf apps/web/src/app/api
-          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/${SUBPATH}/\")#g; s#/(\\?editor=1)#/${REPO}/${SUBPATH}/\\1#g" apps/web/src/app/page.tsx
+          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/${SUBPATH}/\")#g; s#/\\?editor=1#/${REPO}/${SUBPATH}/?editor=1#g" apps/web/src/app/page.tsx
 
       - name: Build diagnostic preview
         if: github.ref_name == 'diagnostic/state-rollback-trace'
