@@ -29,6 +29,7 @@ import { hydrateProjectShapeState, reconcileLoadedProjectShapeCacheEntry, type I
 import { exportSkfProject, importSkfProject, SKF_CREATED_WITH_VERSION } from "@/lib/skfProject";
 import { importExtensionSupported } from "@/lib/importExtensions";
 import { DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, normalizeWorkspaceSettings, workplaneSettingsFingerprint } from "@/lib/workplaneSettings";
+import { traceSketchForgeState } from "@/lib/stateTrace";
 import type { GridSize, ProjectAsset, WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 
 type AppView = "dashboard" | "editor";
@@ -671,8 +672,16 @@ export default function Home() {
     let canceled = false;
     void loadProjectShapes(activeProjectId)
       .then((record) => {
-        if (canceled) return;
+        if (canceled) {
+          traceSketchForgeState("parent:project-load-discarded", { projectId: activeProjectId });
+          return;
+        }
         const loadedRevision = record?.revision ?? 0;
+        traceSketchForgeState("parent:project-load-resolved", {
+          projectId: activeProjectId, activeProjectRevision: activeProject.revision ?? 0,
+          loadedRevision, loadedShapeCount: record?.shapes?.length ?? 0,
+          hasHistory: Boolean(record?.history?.length),
+        });
         const revision = Math.max(activeProject.revision ?? 0, loadedRevision, 1);
         const loadedEntry = projectShapeCacheEntry(Math.max(loadedRevision, 1), record?.shapes ?? [], record?.history, record?.historyIndex, record?.assets);
         const entry = loadedEntry.revision === revision ? loadedEntry : { ...loadedEntry, revision };
@@ -859,6 +868,11 @@ export default function Home() {
   }) => {
     const revision = Math.max(Date.now(), nextProjectRevisionRef.current + 1);
     nextProjectRevisionRef.current = revision;
+    traceSketchForgeState("parent:updateProjectShapes", {
+      projectId: snapshot.projectId, revision,
+      shapeCount: snapshot.shapes.length, historyIndex: snapshot.historyIndex,
+      historyLength: snapshot.history.length,
+    });
     const entry = projectShapeCacheEntryFromEditor(revision, snapshot.shapes, snapshot.history, snapshot.historyIndex, snapshot.assets);
     setProjectShapesById((current) => {
       const existing = current[snapshot.projectId];
@@ -886,6 +900,9 @@ export default function Home() {
 
     void queuedSave
       .then(() => {
+        traceSketchForgeState("parent:indexeddb-save-complete", {
+          projectId: snapshot.projectId, revision, shapeCount: snapshot.shapes.length,
+        });
         setProjects((current) =>
           current.map((project) =>
             project.id === snapshot.projectId && (project.revision ?? 0) <= revision
@@ -895,6 +912,10 @@ export default function Home() {
         );
       })
       .catch((error) => {
+        traceSketchForgeState("parent:indexeddb-save-failed", {
+          projectId: snapshot.projectId, revision,
+          error: error instanceof Error ? error.message : String(error),
+        });
         if (projectShapeSaveQueuesRef.current[snapshot.projectId] === queuedSave) {
           setDashboardNotice(error instanceof Error ? error.message : "Could not save project shapes");
         }
