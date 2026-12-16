@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - sketchforge-gpt
+      - diagnostic/state-rollback-trace
   workflow_dispatch:
 
 permissions:
@@ -31,10 +32,16 @@ jobs:
           path: production
 
       - uses: actions/checkout@v4
-        if: github.ref_name == 'sketchforge-gpt'
+        if: github.ref_name == 'sketchforge-gpt' || github.ref_name == 'diagnostic/state-rollback-trace' || github.ref_name == 'diagnostic/state-rollback-trace'
         with:
           ref: sketchforge-gpt
           path: gpt-source
+
+      - uses: actions/checkout@v4
+        if: github.ref_name == 'diagnostic/state-rollback-trace'
+        with:
+          ref: diagnostic/state-rollback-trace
+          path: diagnostic-source
 
       - uses: actions/setup-node@v4
         with:
@@ -64,12 +71,12 @@ jobs:
           mv apps/web/.next-export "$GITHUB_WORKSPACE/site"
 
       - name: Install GPT preview dependencies
-        if: github.ref_name == 'sketchforge-gpt'
+        if: github.ref_name == 'sketchforge-gpt' || github.ref_name == 'diagnostic/state-rollback-trace'
         working-directory: gpt-source
         run: npm ci --ignore-scripts
 
       - name: Prepare GPT preview for GitHub Pages
-        if: github.ref_name == 'sketchforge-gpt'
+        if: github.ref_name == 'sketchforge-gpt' || github.ref_name == 'diagnostic/state-rollback-trace'
         working-directory: gpt-source
         env:
           REPO: ${{ github.event.repository.name }}
@@ -81,7 +88,7 @@ jobs:
           sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/${SUBPATH}/\")#g; s#/\\?editor=1#/${REPO}/${SUBPATH}/?editor=1#g" apps/web/src/app/page.tsx
 
       - name: Build GPT preview
-        if: github.ref_name == 'sketchforge-gpt'
+        if: github.ref_name == 'sketchforge-gpt' || github.ref_name == 'diagnostic/state-rollback-trace'
         working-directory: gpt-source
         env:
           STATIC_EXPORT: "true"
@@ -89,6 +96,33 @@ jobs:
           npm run copy:occt
           npx next build apps/web
           mv apps/web/.next-export "$GITHUB_WORKSPACE/site/gpt"
+
+      - name: Install diagnostic preview dependencies
+        if: github.ref_name == 'diagnostic/state-rollback-trace'
+        working-directory: diagnostic-source
+        run: npm ci --ignore-scripts
+
+      - name: Prepare diagnostic preview for GitHub Pages
+        if: github.ref_name == 'diagnostic/state-rollback-trace'
+        working-directory: diagnostic-source
+        env:
+          REPO: ${{ github.event.repository.name }}
+          SUBPATH: diagnostic
+        run: |
+          sed -i "s#^  distDir:#  basePath: \"/${REPO}/${SUBPATH}\",\\n  distDir:#" apps/web/next.config.ts
+          grep -rlE '/(assets|occt)/' apps/web/src --include=*.ts --include=*.tsx | xargs -r sed -i -E "s#/(assets|occt)/#/${REPO}/${SUBPATH}/\\1/#g"
+          rm -rf apps/web/src/app/api
+          sed -i -E "s#replaceState\\(null, \"\", \"/\"\\)#replaceState(null, \"\", \"/${REPO}/${SUBPATH}/\")#g; s#/(\\?editor=1)#/${REPO}/${SUBPATH}/\\1#g" apps/web/src/app/page.tsx
+
+      - name: Build diagnostic preview
+        if: github.ref_name == 'diagnostic/state-rollback-trace'
+        working-directory: diagnostic-source
+        env:
+          STATIC_EXPORT: "true"
+        run: |
+          npm run copy:occt
+          npx next build apps/web
+          mv apps/web/.next-export "$GITHUB_WORKSPACE/site/diagnostic"
 
       - uses: actions/configure-pages@v5
 
