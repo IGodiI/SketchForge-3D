@@ -85,6 +85,7 @@ import {
 } from "@/lib/cadModifierRuntime";
 import { cloneWorkplaneShapeSnapshot, compactEdgeTreatmentHistory, edgeTreatmentAppliedFrame, restoreShapeBeforeEdgeTreatment } from "@/lib/edgeTreatmentHistory";
 import { appendEditorHistorySnapshot, boundedEditorHistoryState, editorHistoryEntry, editorHistoryForExport, hydrateEditorHistoryState, projectShapesFingerprint, type EditorHistoryEntry, type EditorHistoryExportLimit, type EditorHistoryState } from "@/lib/editorHistory";
+import { traceSketchForgeState } from "@/lib/stateTrace";
 import { snapShapeFootprintToVisibleGrid, visibleGridStep } from "@/lib/gridSnap";
 import { geometryRotationDegreesForShortcut, geometryRotationDelta, rotatedGeometryShapePatch } from "@/lib/geometryRotation";
 import { createKeyboardMovementInteraction, isMovementKey, moveShapesByKeyboard } from "@/lib/keyboardMovement";
@@ -6112,10 +6113,18 @@ export function SketchForgeEditor({
       if (projectSyncTimerRef.current !== null) {
         window.clearTimeout(projectSyncTimerRef.current);
       }
+      traceSketchForgeState("editor:sync-scheduled", {
+        projectId, fingerprint: serialized, shapeCount: canonicalNext.length,
+        force, immediate, historyIndex: historyIndexRef.current,
+      });
       const publish = () => {
         projectSyncTimerRef.current = null;
         lastProjectShapesSyncRef.current = serialized;
         lastProjectShapesEchoRef.current = serialized;
+        traceSketchForgeState("editor:sync-publish", {
+          projectId, fingerprint: serialized, shapeCount: canonicalNext.length,
+          historyIndex: historyIndexRef.current, interactionActive: projectInteractionActiveRef.current,
+        });
         onProjectShapesChange({
           projectId,
           shapes: canonicalNext,
@@ -6186,11 +6195,20 @@ export function SketchForgeEditor({
     }
 
     const entry = editorHistoryEntry(shapesRef.current, selectedIdsRef.current);
+    traceSketchForgeState("editor:interaction-finalize", {
+      startFingerprint, nextFingerprint: entry.fingerprint,
+      hadChanges, historyIndexBefore: historyIndexRef.current,
+      shapeCount: shapesRef.current.length,
+    });
     if (!startFingerprint || startFingerprint === entry.fingerprint) {
       return;
     }
 
     appendHistoryEntry(entry);
+    traceSketchForgeState("editor:interaction-history-appended", {
+      fingerprint: entry.fingerprint, historyIndexAfter: historyIndexRef.current,
+      historyLength: historyRef.current.length,
+    });
   }, [appendHistoryEntry]);
 
   useEffect(() => {
@@ -6333,11 +6351,21 @@ export function SketchForgeEditor({
       const canonicalNext = next.map(canonicalizeShape);
       const requestedSelection = Array.isArray(nextSelection) ? nextSelection : nextSelection ? [nextSelection] : [];
       const validSelection = requestedSelection.filter((id, index) => requestedSelection.indexOf(id) === index && canonicalNext.some((shape) => shape.id === id));
+      const beforeFingerprint = projectShapesFingerprint(shapesRef.current);
+      const nextFingerprint = projectShapesFingerprint(canonicalNext);
+      traceSketchForgeState("editor:commitShapes", {
+        projectId, beforeFingerprint, nextFingerprint,
+        shapeCount: canonicalNext.length, historyIndexBefore: historyIndexRef.current,
+      });
       shapesRef.current = canonicalNext;
       selectedIdsRef.current = validSelection;
       setShapes(canonicalNext);
       setSelectedIds(validSelection);
       const changed = appendHistorySnapshot(canonicalNext, validSelection);
+      traceSketchForgeState("editor:commitShapes-history", {
+        nextFingerprint, changed, historyIndexAfter: historyIndexRef.current,
+        historyLength: historyRef.current.length,
+      });
       if (message) {
         setNotice(message);
       }
@@ -6997,8 +7025,19 @@ export function SketchForgeEditor({
     }
     const incoming = initialShapes.map(canonicalizeShape);
     const incomingSerialized = projectShapesFingerprint(incoming);
+    const currentSerialized = projectShapesFingerprint(shapesRef.current);
+    traceSketchForgeState("editor:hydration-check", {
+      projectId, projectRevision, projectChanged,
+      incomingFingerprint: incomingSerialized, currentFingerprint: currentSerialized,
+      incomingCount: incoming.length, currentCount: shapesRef.current.length,
+      lastEchoFingerprint: lastProjectShapesEchoRef.current,
+      historyIndex: historyIndexRef.current,
+    });
     // The parent echoes shapes after a local save; rehydrating that echo can reset active transform state.
     if (!projectChanged && lastProjectShapesEchoRef.current !== null && incomingSerialized === lastProjectShapesEchoRef.current) {
+      traceSketchForgeState("editor:hydration-skip-parent-echo", {
+        projectId, fingerprint: incomingSerialized, projectRevision,
+      });
       lastProjectShapesSyncRef.current = incomingSerialized;
       return;
     }
@@ -7016,6 +7055,11 @@ export function SketchForgeEditor({
       initialHistoryIndex,
       normalizeWorkspaceSettings(initialWorkspace).historyLimit,
     );
+    traceSketchForgeState("editor:HYDRATION-APPLY", {
+      projectId, fingerprint: incomingSerialized, previousFingerprint: currentSerialized,
+      projectRevision, historyIndex: hydratedHistory.index,
+      historyLength: hydratedHistory.entries.length,
+    });
     projectHydratingRef.current = true;
     shapesRef.current = incoming;
     selectedIdsRef.current = [];
@@ -7243,6 +7287,10 @@ export function SketchForgeEditor({
     }
     const nextIndex = currentIndex - 1;
     const entry = currentHistory[nextIndex];
+    traceSketchForgeState("editor:UNDO-INVOKED", {
+      currentIndex, nextIndex, historyLength: currentHistory.length,
+      nextFingerprint: entry?.fingerprint ?? null,
+    });
     const nextShapes = (entry?.shapes ?? []).map(canonicalizeShape);
     const nextSelection = (entry?.selectedIds ?? []).filter((id) => nextShapes.some((shape) => shape.id === id));
     historyIndexRef.current = nextIndex;
@@ -7269,6 +7317,10 @@ export function SketchForgeEditor({
     const modifierCancelled = invalidateCadModifierSession();
     const nextIndex = currentIndex + 1;
     const entry = currentHistory[nextIndex];
+    traceSketchForgeState("editor:REDO-INVOKED", {
+      currentIndex, nextIndex, historyLength: currentHistory.length,
+      nextFingerprint: entry?.fingerprint ?? null,
+    });
     const nextShapes = (entry?.shapes ?? []).map(canonicalizeShape);
     const nextSelection = (entry?.selectedIds ?? []).filter((id) => nextShapes.some((shape) => shape.id === id));
     historyIndexRef.current = nextIndex;
