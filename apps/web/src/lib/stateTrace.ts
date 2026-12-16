@@ -11,14 +11,19 @@ declare global {
   }
 }
 
+// Capture the opt-in flag once: the app may normalize its route with
+// history.replaceState after startup, which can remove the query string.
+const TRACE_ENABLED =
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("debugState");
+
 /**
  * Temporary diagnostics for the state rollback investigation.
- * Enabled only when the page URL contains ?debugState=1.
+ * Enabled only when the page initially loads with ?debugState=1.
  * Read the bounded event buffer with window.__sketchforgeStateTrace in DevTools.
  */
 export function traceSketchForgeState(event: string, details: Record<string, unknown> = {}) {
-  if (typeof window === "undefined") return;
-  if (!new URLSearchParams(window.location.search).has("debugState")) return;
+  if (typeof window === "undefined" || !TRACE_ENABLED) return;
 
   const buffer = window.__sketchforgeStateTrace ?? (window.__sketchforgeStateTrace = []);
   const entry: SketchForgeStateTraceEvent = {
