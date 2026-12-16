@@ -1,6 +1,7 @@
 import type { CadModifierEdge } from "@/lib/cadModifierTypes";
 
-export const CAD_MODIFIER_RUNTIME_BASE = "/occt";
+const configuredBasePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+export const CAD_MODIFIER_RUNTIME_BASE = `${configuredBasePath.replace(/\\/$/, "")}/occt`;
 export const CAD_MODIFIER_REQUEST_TIMEOUT_MS = 30_000;
 export const CAD_MODIFIER_MAX_PREPARE_TIMEOUT_MS = 180_000;
 export const CAD_MODIFIER_MAX_SHARP_ANGLE = 90;
