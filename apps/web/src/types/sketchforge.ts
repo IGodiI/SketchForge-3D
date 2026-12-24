@@ -141,6 +141,7 @@ export type SketchProfile = {
 export type SketchOperation = "extrude" | "revolve";
 
 export type GearType = "spur" | "helical" | "bevel";
+export type GearToothProfile = "legacy" | "involute";
 
 export type SketchRevolveSettings = {
   startAngle: number;
