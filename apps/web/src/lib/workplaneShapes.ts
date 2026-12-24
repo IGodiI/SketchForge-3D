@@ -276,6 +276,9 @@ export function workplaneShapesEqual(a: WorkplaneShape, b: WorkplaneShape) {
     a.toothWidth === b.toothWidth &&
     a.centerHoleSize === b.centerHoleSize &&
     a.gearType === b.gearType &&
+    a.gearProfile === b.gearProfile &&
+    a.pressureAngle === b.pressureAngle &&
+    a.backlash === b.backlash &&
     a.helixAngle === b.helixAngle &&
     a.helixQuality === b.helixQuality &&
     a.text === b.text &&
