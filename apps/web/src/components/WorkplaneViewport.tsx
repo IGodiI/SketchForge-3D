@@ -919,6 +919,9 @@ function rulerShapeTopologyKey(shape: WorkplaneShape): string {
     toothWidth: shape.toothWidth,
     centerHoleSize: shape.centerHoleSize,
     gearType: shape.gearType,
+    gearProfile: shape.gearProfile,
+    pressureAngle: shape.pressureAngle,
+    backlash: shape.backlash,
     helixAngle: shape.helixAngle,
     helixQuality: shape.helixQuality,
     text: shape.text,
@@ -1042,6 +1045,9 @@ function shapeGeometrySignature(shape: WorkplaneShape): string {
     toothWidth: shape.toothWidth,
     centerHoleSize: shape.centerHoleSize,
     gearType: shape.gearType,
+    gearProfile: shape.gearProfile,
+    pressureAngle: shape.pressureAngle,
+    backlash: shape.backlash,
     helixAngle: shape.helixAngle,
     helixQuality: shape.helixQuality,
     text: shape.text,
@@ -2456,6 +2462,9 @@ export function WorkplaneViewport({
   const lastWorkspaceSettingsSyncRef = useRef("");
   const pendingWorkspaceHydrationFingerprintRef = useRef<string | null>(null);
   const viewCubeRef = useRef<HTMLDivElement | null>(null);
+  const viewCubeDragRef = useRef<{ pointerId: number; startX: number; startY: number; lastX: number; lastY: number; moved: boolean } | null>(null);
+  const viewCubeCaptureTargetRef = useRef<HTMLElement | null>(null);
+  const suppressViewCubeClickRef = useRef(false);
   const transformOverlayRef = useRef<TransformOverlayState | null>(null);
   const alignOverlayRef = useRef<AlignOverlayState | null>(null);
   const mirrorOverlayRef = useRef<MirrorOverlayState | null>(null);
@@ -4811,6 +4820,90 @@ export function WorkplaneViewport({
     syncViewCube(state, viewCubeRef.current);
   }, []);
 
+  const handleViewCubePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 && event.pointerType !== "touch") {
+      return;
+    }
+    if (event.pointerType !== "touch") {
+      event.preventDefault();
+    }
+    event.stopPropagation();
+    suppressViewCubeClickRef.current = false;
+    const captureTarget = event.target instanceof HTMLElement ? event.target : event.currentTarget;
+    captureTarget.setPointerCapture(event.pointerId);
+    viewCubeCaptureTargetRef.current = captureTarget;
+    viewCubeDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      moved: false,
+    };
+  }, []);
+
+  const handleViewCubePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = viewCubeDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+
+    const totalDistance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
+    if (!drag.moved && totalDistance < 4) {
+      return;
+    }
+    drag.moved = true;
+    suppressViewCubeClickRef.current = true;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const deltaX = event.clientX - drag.lastX;
+    const deltaY = event.clientY - drag.lastY;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+
+    const state = threeRef.current;
+    if (!state) {
+      return;
+    }
+
+    const offset = state.camera.position.clone().sub(state.controls.target);
+    const spherical = new THREE.Spherical().setFromVector3(offset);
+    spherical.theta -= deltaX * 0.009;
+    spherical.phi = clamp(spherical.phi + deltaY * 0.009, 0.02, Math.PI - 0.02);
+    offset.setFromSpherical(spherical);
+    state.camera.position.copy(state.controls.target).add(offset);
+    state.camera.up.set(0, 1, 0);
+    state.camera.lookAt(state.controls.target);
+    state.controls.update();
+    syncViewCube(state, viewCubeRef.current);
+    state.needsRender = true;
+  }, []);
+
+  const handleViewCubePointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = viewCubeDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    const captureTarget = viewCubeCaptureTargetRef.current;
+    if (captureTarget?.hasPointerCapture(event.pointerId)) {
+      captureTarget.releasePointerCapture(event.pointerId);
+    }
+    viewCubeCaptureTargetRef.current = null;
+    if (drag.moved) {
+      suppressViewCubeClickRef.current = true;
+    }
+    viewCubeDragRef.current = null;
+  }, []);
+
+  const handleViewCubeFaceClick = useCallback((face: ViewCubeFace) => {
+    if (suppressViewCubeClickRef.current) {
+      suppressViewCubeClickRef.current = false;
+      return;
+    }
+    setViewCubeFace(face);
+  }, [setViewCubeFace]);
+
   const zoomCamera = useCallback((scale: number) => {
     const state = threeRef.current;
     if (!state) {
@@ -5078,14 +5171,22 @@ export function WorkplaneViewport({
 
   return (
     <main className={`workplane-stage ${challengeTutorial ? `key-tag-tutorial-active ${challengeTutorialCollapsed ? "key-tag-tutorial-collapsed" : ""}` : ""}`}>
-      <div className="view-cube" aria-label="View orientation cube" onPointerDown={(event) => event.stopPropagation()}>
+      <div
+        className="view-cube"
+        aria-label="View orientation cube. Drag to orbit; tap a face for a fixed view."
+        style={{ touchAction: "none", cursor: "grab" }}
+        onPointerDown={handleViewCubePointerDown}
+        onPointerMove={handleViewCubePointerMove}
+        onPointerUp={handleViewCubePointerUp}
+        onPointerCancel={handleViewCubePointerUp}
+      >
         <div className="view-cube-inner" ref={viewCubeRef}>
-          <button type="button" className="cube-face cube-top" aria-label="Bottom view" aria-keyshortcuts="6" title="Bottom view (6)" onClick={() => setViewCubeFace("bottom")}>BOTTOM</button>
-          <button type="button" className="cube-face cube-bottom" aria-label="Top view" aria-keyshortcuts="5" title="Top view (5)" onClick={() => setViewCubeFace("top")}>TOP</button>
-          <button type="button" className="cube-face cube-front" aria-label="Front view" aria-keyshortcuts="1" title="Front view (1)" onClick={() => setViewCubeFace("front")}>FRONT</button>
-          <button type="button" className="cube-face cube-back" aria-label="Back view" aria-keyshortcuts="2" title="Back view (2)" onClick={() => setViewCubeFace("back")}>BACK</button>
-          <button type="button" className="cube-face cube-right" aria-label="Right view" aria-keyshortcuts="4" title="Right view (4)" onClick={() => setViewCubeFace("right")}>RIGHT</button>
-          <button type="button" className="cube-face cube-left" aria-label="Left view" aria-keyshortcuts="3" title="Left view (3)" onClick={() => setViewCubeFace("left")}>LEFT</button>
+          <button type="button" className="cube-face cube-top" aria-label="Bottom view" aria-keyshortcuts="6" title="Bottom view (6)" onClick={() => handleViewCubeFaceClick("bottom")}>BOTTOM</button>
+          <button type="button" className="cube-face cube-bottom" aria-label="Top view" aria-keyshortcuts="5" title="Top view (5)" onClick={() => handleViewCubeFaceClick("top")}>TOP</button>
+          <button type="button" className="cube-face cube-front" aria-label="Front view" aria-keyshortcuts="1" title="Front view (1)" onClick={() => handleViewCubeFaceClick("front")}>FRONT</button>
+          <button type="button" className="cube-face cube-back" aria-label="Back view" aria-keyshortcuts="2" title="Back view (2)" onClick={() => handleViewCubeFaceClick("back")}>BACK</button>
+          <button type="button" className="cube-face cube-right" aria-label="Right view" aria-keyshortcuts="4" title="Right view (4)" onClick={() => handleViewCubeFaceClick("right")}>RIGHT</button>
+          <button type="button" className="cube-face cube-left" aria-label="Left view" aria-keyshortcuts="3" title="Left view (3)" onClick={() => handleViewCubeFaceClick("left")}>LEFT</button>
         </div>
       </div>
 
@@ -7537,6 +7638,9 @@ function createShapeObject(
         toothWidth: shape.toothWidth,
         centerHoleSize: shape.centerHoleSize,
         gearType: shape.gearType,
+        gearProfile: shape.gearProfile,
+        pressureAngle: shape.pressureAngle,
+        backlash: shape.backlash,
         helixAngle: shape.helixAngle,
         helixQuality: shape.helixQuality,
       })), material, shape);

@@ -60,6 +60,9 @@ export type ShapeCustomization = {
   toothWidth?: number;
   centerHoleSize?: number;
   gearType?: GearType;
+  gearProfile?: GearToothProfile;
+  pressureAngle?: number;
+  backlash?: number;
   helixAngle?: number;
   helixQuality?: number;
   text?: string;
@@ -141,6 +144,7 @@ export type SketchProfile = {
 export type SketchOperation = "extrude" | "revolve";
 
 export type GearType = "spur" | "helical" | "bevel";
+export type GearToothProfile = "legacy" | "involute";
 
 export type SketchRevolveSettings = {
   startAngle: number;
@@ -256,6 +260,9 @@ export type WorkplaneShape = {
   toothWidth?: number;
   centerHoleSize?: number;
   gearType?: GearType;
+  gearProfile?: GearToothProfile;
+  pressureAngle?: number;
+  backlash?: number;
   helixAngle?: number;
   helixQuality?: number;
   text?: string;

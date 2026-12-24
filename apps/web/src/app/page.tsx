@@ -29,7 +29,36 @@ import { hydrateProjectShapeState, reconcileLoadedProjectShapeCacheEntry, type I
 import { exportSkfProject, importSkfProject, SKF_CREATED_WITH_VERSION } from "@/lib/skfProject";
 import { importExtensionSupported } from "@/lib/importExtensions";
 import { DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, normalizeWorkspaceSettings, workplaneSettingsFingerprint } from "@/lib/workplaneSettings";
+import { traceSketchForgeState } from "@/lib/stateTrace";
 import type { GridSize, ProjectAsset, WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
+
+const APP_BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/+$/, "");
+
+function appPath(path = "/") {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return `${APP_BASE_PATH}${normalizedPath}` || "/";
+}
+
+function restoreGitHubPagesFallbackUrl() {
+  if (typeof window === "undefined" || !window.location.search.startsWith("?/")) {
+    return;
+  }
+
+  const fallbackPayload = window.location.search.slice(2);
+  const queryIndex = fallbackPayload.indexOf("?");
+  const rawFallbackPath = queryIndex >= 0 ? fallbackPayload.slice(0, queryIndex) : fallbackPayload;
+  const fallbackPath = rawFallbackPath.startsWith("/") ? rawFallbackPath : `/${rawFallbackPath}`;
+  const restoredQuery = queryIndex >= 0 ? fallbackPayload.slice(queryIndex + 1) : "";
+
+  if (!APP_BASE_PATH || (fallbackPath !== APP_BASE_PATH && !fallbackPath.startsWith(`${APP_BASE_PATH}/`))) {
+    return;
+  }
+
+  const restoredUrl = `${fallbackPath}${restoredQuery ? `?${restoredQuery}` : ""}${window.location.hash}`;
+  window.history.replaceState(window.history.state, "", restoredUrl);
+}
+
+restoreGitHubPagesFallbackUrl();
 
 type AppView = "dashboard" | "editor";
 type ViewMode = "grid" | "list";
@@ -657,7 +686,7 @@ export default function Home() {
     setActiveProjectId(null);
     setView("dashboard");
     if (typeof window !== "undefined") {
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(null, "", appPath("/"));
     }
   }, [activeProjectId, projects]);
 
@@ -671,8 +700,16 @@ export default function Home() {
     let canceled = false;
     void loadProjectShapes(activeProjectId)
       .then((record) => {
-        if (canceled) return;
+        if (canceled) {
+          traceSketchForgeState("parent:project-load-discarded", { projectId: activeProjectId });
+          return;
+        }
         const loadedRevision = record?.revision ?? 0;
+        traceSketchForgeState("parent:project-load-resolved", {
+          projectId: activeProjectId, activeProjectRevision: activeProject.revision ?? 0,
+          loadedRevision, loadedShapeCount: record?.shapes?.length ?? 0,
+          hasHistory: Boolean(record?.history?.length),
+        });
         const revision = Math.max(activeProject.revision ?? 0, loadedRevision, 1);
         const loadedEntry = projectShapeCacheEntry(Math.max(loadedRevision, 1), record?.shapes ?? [], record?.history, record?.historyIndex, record?.assets);
         const entry = loadedEntry.revision === revision ? loadedEntry : { ...loadedEntry, revision };
@@ -759,7 +796,7 @@ export default function Home() {
         setProjects(storedProjects);
         setActiveProjectId(null);
         setView("dashboard");
-        window.history.replaceState(null, "", "/");
+        window.history.replaceState(null, "", appPath("/"));
         return;
       }
       setProjects(storedProjects.map((project) => (project.id === projectId ? { ...project, updatedAt: Date.now() } : project)));
@@ -790,7 +827,7 @@ export default function Home() {
     setEditorStarted(true);
     setView("editor");
     if (typeof window !== "undefined") {
-      const nextUrl = projectId ? `/?editor=1&project=${encodeURIComponent(projectId)}` : "/?editor=1";
+      const nextUrl = projectId ? `${appPath("/")}?editor=1&project=${encodeURIComponent(projectId)}` : `${appPath("/")}?editor=1`;
       window.history.replaceState(null, "", nextUrl);
     }
   };
@@ -859,6 +896,11 @@ export default function Home() {
   }) => {
     const revision = Math.max(Date.now(), nextProjectRevisionRef.current + 1);
     nextProjectRevisionRef.current = revision;
+    traceSketchForgeState("parent:updateProjectShapes", {
+      projectId: snapshot.projectId, revision,
+      shapeCount: snapshot.shapes.length, historyIndex: snapshot.historyIndex,
+      historyLength: snapshot.history.length,
+    });
     const entry = projectShapeCacheEntryFromEditor(revision, snapshot.shapes, snapshot.history, snapshot.historyIndex, snapshot.assets);
     setProjectShapesById((current) => {
       const existing = current[snapshot.projectId];
@@ -886,6 +928,9 @@ export default function Home() {
 
     void queuedSave
       .then(() => {
+        traceSketchForgeState("parent:indexeddb-save-complete", {
+          projectId: snapshot.projectId, revision, shapeCount: snapshot.shapes.length,
+        });
         setProjects((current) =>
           current.map((project) =>
             project.id === snapshot.projectId && (project.revision ?? 0) <= revision
@@ -895,6 +940,10 @@ export default function Home() {
         );
       })
       .catch((error) => {
+        traceSketchForgeState("parent:indexeddb-save-failed", {
+          projectId: snapshot.projectId, revision,
+          error: error instanceof Error ? error.message : String(error),
+        });
         if (projectShapeSaveQueuesRef.current[snapshot.projectId] === queuedSave) {
           setDashboardNotice(error instanceof Error ? error.message : "Could not save project shapes");
         }
@@ -1265,7 +1314,7 @@ export default function Home() {
     setEditorLoading(false);
     setView("dashboard");
     if (typeof window !== "undefined") {
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(null, "", appPath("/"));
     }
   };
 

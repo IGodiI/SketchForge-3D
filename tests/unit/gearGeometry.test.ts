@@ -40,6 +40,15 @@ describe("gear geometry", () => {
     expect((geometry.boundingBox?.max.z ?? 0) - (geometry.boundingBox?.min.z ?? 0)).toBeCloseTo(24, 4);
   });
 
+  it("creates a closed involute gear profile", () => {
+    const geometry = createGearGeometry({ width: 30, depth: 30, height: 6, teeth: 20, gearProfile: "involute", pressureAngle: 20, backlash: 0.08 });
+    const position = geometry.getAttribute("position");
+    expect(position.count).toBeGreaterThan(500);
+    expect([...edgeUseCounts(position).values()].every((uses) => uses === 2)).toBe(true);
+    expect((geometry.boundingBox?.max.x ?? 0) - (geometry.boundingBox?.min.x ?? 0)).toBeCloseTo(30, 4);
+    expect((geometry.boundingBox?.max.z ?? 0) - (geometry.boundingBox?.min.z ?? 0)).toBeCloseTo(30, 4);
+  });
+
   it("creates a closed solid center when the center hole is zero", () => {
     const geometry = createGearGeometry({
       width: 30,
@@ -67,6 +76,9 @@ describe("gear geometry", () => {
       toothWidth: 2.4,
       centerHoleSize: 7,
       gearType: "bevel",
+      gearProfile: "legacy",
+      pressureAngle: 20,
+      backlash: 0.08,
       helixAngle: -30,
       helixQuality: 24,
     });

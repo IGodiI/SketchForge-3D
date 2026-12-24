@@ -15,6 +15,9 @@ import {
   MIN_GEAR_HELIX_ANGLE,
   MIN_GEAR_HELIX_QUALITY,
   gearCenterHoleLimits,
+  normalizeGearBacklash,
+  normalizeGearProfile,
+  normalizeGearPressureAngle,
   normalizeGearHelixAngle,
   normalizeGearHelixQuality,
   normalizeGearCenterHoleSize,
@@ -107,7 +110,7 @@ function formatPropertyNumber(value: number, accuracy: MeasurementAccuracy, step
 }
 
 function propertyUsesLengthUnit(label: string) {
-  return ["Radius", "Length", "Width", "Height", "Bevel", "Top Radius", "Base Radius", "Thickness", "Tooth Size", "Tooth Width", "Center Hole", "Top Length", "Top Width", "Bottom Length", "Bottom Width"].includes(label);
+  return ["Radius", "Length", "Width", "Height", "Bevel", "Top Radius", "Base Radius", "Thickness", "Tooth Size", "Tooth Width", "Center Hole", "Backlash", "Top Length", "Top Width", "Bottom Length", "Bottom Width"].includes(label);
 }
 
 function getShapePropertiesWithAppLimits(shape: WorkplaneShape, onUpdate: ShapeInspectorUpdate, textWidthMax = 260): ShapePropertyConfig[] {
@@ -259,7 +262,15 @@ function getShapePropertiesWithAppLimits(shape: WorkplaneShape, onUpdate: ShapeI
     const toothPitch = gearToothPitch(width, depth, teeth);
     const toothSize = normalizeGearToothSize(shape.toothSize ?? DEFAULT_GEAR_TOOTH_SIZE, width, depth);
     const centerHoleLimits = gearCenterHoleLimits(width, depth, toothSize);
+    const gearProfile = normalizeGearProfile(shape.gearProfile);
     const properties: ShapePropertyConfig[] = [
+      {
+        type: "select",
+        label: "Tooth Profile",
+        value: gearProfile === "involute" ? "Involute" : "Legacy",
+        options: ["Legacy", "Involute"],
+        onChange: (value) => onUpdate({ gearProfile: value === "Involute" ? "involute" : "legacy" }),
+      },
       {
         label: "Teeth",
         value: teeth,
@@ -271,29 +282,53 @@ function getShapePropertiesWithAppLimits(shape: WorkplaneShape, onUpdate: ShapeI
           onUpdate({
             teeth: nextTeeth,
             toothWidth: normalizeGearToothWidth(shape.toothWidth, width, depth, nextTeeth),
+            backlash: normalizeGearBacklash(shape.backlash, Math.min(width, depth), nextTeeth),
           });
         },
       },
-      {
-        label: "Tooth Size",
-        value: toothSize,
-        min: 0.2,
-        max: Math.max(0.2, Math.min(width, depth) * 0.22),
-        step: 0.1,
-        onChange: (nextToothSize) => onUpdate({
-          toothSize: nextToothSize,
-          centerHoleSize: normalizeGearCenterHoleSize(shape.centerHoleSize, width, depth, nextToothSize),
-        }),
-      },
-      {
-        label: "Tooth Width",
-        value: normalizeGearToothWidth(shape.toothWidth, width, depth, teeth),
-        min: toothPitch * 0.12,
-        max: toothPitch * 0.82,
-        step: 0.1,
-        onChange: (toothWidth) => onUpdate({ toothWidth }),
-      },
     ];
+    if (gearProfile === "involute") {
+      properties.push(
+        {
+          label: "Pressure Angle",
+          value: normalizeGearPressureAngle(shape.pressureAngle),
+          min: 14.5,
+          max: 25,
+          step: 0.5,
+          onChange: (pressureAngle) => onUpdate({ pressureAngle }),
+        },
+        {
+          label: "Backlash",
+          value: normalizeGearBacklash(shape.backlash, Math.min(width, depth), teeth),
+          min: 0,
+          max: toothPitch * 0.2,
+          step: 0.02,
+          onChange: (backlash) => onUpdate({ backlash }),
+        },
+      );
+    } else {
+      properties.push(
+        {
+          label: "Tooth Size",
+          value: toothSize,
+          min: 0.2,
+          max: Math.max(0.2, Math.min(width, depth) * 0.22),
+          step: 0.1,
+          onChange: (nextToothSize) => onUpdate({
+            toothSize: nextToothSize,
+            centerHoleSize: normalizeGearCenterHoleSize(shape.centerHoleSize, width, depth, nextToothSize),
+          }),
+        },
+        {
+          label: "Tooth Width",
+          value: normalizeGearToothWidth(shape.toothWidth, width, depth, teeth),
+          min: toothPitch * 0.12,
+          max: toothPitch * 0.82,
+          step: 0.1,
+          onChange: (toothWidth) => onUpdate({ toothWidth }),
+        },
+      );
+    }
     if (normalizeGearType(shape.gearType) === "helical") {
       properties.push({
         label: "Helix Angle",
@@ -403,7 +438,7 @@ export function ShapeInspector({
     ? properties.filter((property) => ["Center Hole", "Length", "Width", "Height"].includes(property.label))
     : properties;
   const gearTeethProperties = shape.kind === "gear"
-    ? properties.filter((property) => ["Teeth", "Tooth Size", "Tooth Width"].includes(property.label))
+    ? properties.filter((property) => ["Tooth Profile", "Teeth", "Tooth Size", "Tooth Width", "Pressure Angle", "Backlash"].includes(property.label))
     : [];
   const gearHelixProperties = shape.kind === "gear"
     ? properties.filter((property) => ["Helix Angle", "Quality"].includes(property.label))
