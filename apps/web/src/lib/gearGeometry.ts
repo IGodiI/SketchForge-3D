@@ -116,6 +116,9 @@ type GearGeometryOptions = {
   gearType?: GearType;
   helixAngle?: number;
   helixQuality?: number;
+  gearProfile?: GearToothProfile;
+  pressureAngle?: number;
+  backlash?: number;
 };
 
 function involuteValue(alpha: number) {
