@@ -144,7 +144,6 @@ function createInvoluteGearOutline(
   const invPitch = involuteValue(pressureAngle);
 
   const halfThicknessAt = (r: number) => {
-    const ratio = Math.max(1, r / safeBaseRadius);
     const alpha = Math.acos(Math.min(1, safeBaseRadius / Math.max(safeBaseRadius, r)));
     return Math.max(0.004, pitchHalfThickness + invPitch - involuteValue(alpha));
   };
@@ -154,10 +153,9 @@ function createInvoluteGearOutline(
 
   for (let tooth = 0; tooth < teeth; tooth += 1) {
     const center = tooth * pitchAngle;
-    const rootHalfGap = pitchAngle * 0.5 - 0.025;
-    pushPolar(center - rootHalfGap, rootRadius);
-
     const leftBaseHalf = halfThicknessAt(safeBaseRadius);
+    const rootHalfGap = Math.min(pitchAngle * 0.5 - 0.002, Math.max(leftBaseHalf + 0.002, pitchAngle * 0.35));
+    pushPolar(center - rootHalfGap, rootRadius);
     pushPolar(center - leftBaseHalf, safeBaseRadius);
     for (let step = 1; step <= samples; step += 1) {
       const r = safeBaseRadius + ((outerRadius - safeBaseRadius) * step) / samples;
