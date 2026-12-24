@@ -8,8 +8,9 @@ type SpriteRect = {
   height: number;
 };
 
-const toolbarSprite = "assets/sketchforge/toolbar-sprite.svg?v=2";
-const vectorToolbarSprite = "assets/sketchforge/vector-toolbar-icons.svg?v=1";
+const ICON_ASSET_BASE = `${(process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\\/+$/, "")}/assets/sketchforge`;
+const toolbarSprite = `${ICON_ASSET_BASE}/toolbar-sprite.svg?v=2`;
+const vectorToolbarSprite = `${ICON_ASSET_BASE}/vector-toolbar-icons.svg?v=1`;
 
 function ToolbarSpriteIcon({ rect, className, style }: IconProps & { rect: SpriteRect }) {
   const size = 35;
