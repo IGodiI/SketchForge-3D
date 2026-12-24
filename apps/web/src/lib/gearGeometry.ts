@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { GearType, WorkplaneShape } from "@/types/sketchforge";
+import type { GearToothProfile, GearType, WorkplaneShape } from "@/types/sketchforge";
 
 export const DEFAULT_GEAR_TEETH = 12;
 export const DEFAULT_GEAR_TOOTH_SIZE = 2.5;
@@ -26,7 +26,20 @@ export function normalizeGearTeeth(value?: number) {
   return clamp(Math.round(Number.isFinite(value) ? value as number : DEFAULT_GEAR_TEETH), MIN_GEAR_TEETH, MAX_GEAR_TEETH);
 }
 
-export function normalizeGearProfile(value?: string): GearToothProfile {\n  return value === "involute" ? "involute" : DEFAULT_GEAR_PROFILE;\n}\n\nexport function normalizeGearPressureAngle(value?: number) {\n  return clamp(Number.isFinite(value) ? value as number : DEFAULT_GEAR_PRESSURE_ANGLE, 14.5, 25);\n}\n\nexport function normalizeGearBacklash(value?: number, width = 30, teeth = DEFAULT_GEAR_TEETH) {\n  const pitch = gearToothPitch(width, width, teeth);\n  return clamp(Number.isFinite(value) ? value as number : DEFAULT_GEAR_BACKLASH, 0, pitch * 0.2);\n}\n\nexport function normalizeGearType(value?: string): GearType {
+export function normalizeGearProfile(value?: string): GearToothProfile {
+  return value === "involute" ? "involute" : DEFAULT_GEAR_PROFILE;
+}
+
+export function normalizeGearPressureAngle(value?: number) {
+  return clamp(Number.isFinite(value) ? value as number : DEFAULT_GEAR_PRESSURE_ANGLE, 14.5, 25);
+}
+
+export function normalizeGearBacklash(value?: number, width = 30, teeth = DEFAULT_GEAR_TEETH) {
+  const pitch = gearToothPitch(width, width, teeth);
+  return clamp(Number.isFinite(value) ? value as number : DEFAULT_GEAR_BACKLASH, 0, pitch * 0.2);
+}
+
+export function normalizeGearType(value?: string): GearType {
   return value === "helical" || value === "bevel" ? value : DEFAULT_GEAR_TYPE;
 }
 
@@ -83,7 +96,10 @@ export function gearSettings(shape: Pick<WorkplaneShape, "width" | "depth" | "te
     toothSize: normalizeGearToothSize(shape.toothSize, shape.width, shape.depth),
     toothWidth: normalizeGearToothWidth(shape.toothWidth, shape.width, shape.depth, shape.teeth),
     centerHoleSize: normalizeGearCenterHoleSize(shape.centerHoleSize, shape.width, shape.depth, shape.toothSize),
-    gearType: normalizeGearType(shape.gearType),\n    gearProfile: normalizeGearProfile(shape.gearProfile),\n    pressureAngle: normalizeGearPressureAngle(shape.pressureAngle),\n    backlash: normalizeGearBacklash(shape.backlash, shape.width, shape.teeth),
+    gearType: normalizeGearType(shape.gearType),
+    gearProfile: normalizeGearProfile(shape.gearProfile),
+    pressureAngle: normalizeGearPressureAngle(shape.pressureAngle),
+    backlash: normalizeGearBacklash(shape.backlash, shape.width, shape.teeth),
     helixAngle: normalizeGearHelixAngle(shape.helixAngle),
     helixQuality: normalizeGearHelixQuality(shape.helixQuality),
   };
