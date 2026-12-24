@@ -13,9 +13,20 @@ declare global {
 
 // Capture the opt-in flag once: the app may normalize its route with
 // history.replaceState after startup, which can remove the query string.
-const TRACE_ENABLED =
-  typeof window !== "undefined" &&
-  new URLSearchParams(window.location.search).has("debugState");
+// GitHub Pages' 404 fallback stores the original path and query in a "?/..." URL.
+function hasDebugStateFlag() {
+  if (typeof window === "undefined") return false;
+  const search = window.location.search;
+  if (search.startsWith("?/")) {
+    const fallbackPayload = search.slice(2);
+    const queryIndex = fallbackPayload.indexOf("?");
+    const restoredQuery = queryIndex >= 0 ? fallbackPayload.slice(queryIndex + 1) : "";
+    return new URLSearchParams(restoredQuery).has("debugState");
+  }
+  return new URLSearchParams(search).has("debugState");
+}
+
+const TRACE_ENABLED = hasDebugStateFlag();
 
 /**
  * Temporary diagnostics for the state rollback investigation.
