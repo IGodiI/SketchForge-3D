@@ -2457,6 +2457,7 @@ export function WorkplaneViewport({
   const pendingWorkspaceHydrationFingerprintRef = useRef<string | null>(null);
   const viewCubeRef = useRef<HTMLDivElement | null>(null);
   const viewCubeDragRef = useRef<{ pointerId: number; startX: number; startY: number; lastX: number; lastY: number; moved: boolean } | null>(null);
+  const viewCubeCaptureTargetRef = useRef<HTMLElement | null>(null);
   const suppressViewCubeClickRef = useRef(false);
   const transformOverlayRef = useRef<TransformOverlayState | null>(null);
   const alignOverlayRef = useRef<AlignOverlayState | null>(null);
@@ -4819,7 +4820,10 @@ export function WorkplaneViewport({
     }
     event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    suppressViewCubeClickRef.current = false;
+    const captureTarget = event.target instanceof HTMLElement ? event.target : event.currentTarget;
+    captureTarget.setPointerCapture(event.pointerId);
+    viewCubeCaptureTargetRef.current = captureTarget;
     viewCubeDragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -4873,9 +4877,11 @@ export function WorkplaneViewport({
     if (!drag || drag.pointerId !== event.pointerId) {
       return;
     }
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
+    const captureTarget = viewCubeCaptureTargetRef.current;
+    if (captureTarget?.hasPointerCapture(event.pointerId)) {
+      captureTarget.releasePointerCapture(event.pointerId);
     }
+    viewCubeCaptureTargetRef.current = null;
     if (drag.moved) {
       suppressViewCubeClickRef.current = true;
     }
