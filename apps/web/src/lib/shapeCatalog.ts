@@ -17,21 +17,24 @@ import {
 } from "@/lib/gearGeometry";
 import type { ShapeAsset, ShapeCustomization, ShapeKind, WorkplaneShape } from "@/types/sketchforge";
 
+const SHAPE_ASSET_BASE = `${(process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/+$/, "")}/assets/sketchforge`;
+const shapeAssetPath = (path: string) => `${SHAPE_ASSET_BASE}/${path}`;
+
 export type ToolbarShapeAsset = ShapeAsset & { menuIcon: string };
 
 export const toolbarShapeAssets: ToolbarShapeAsset[] = [
-  { id: "box", name: "Box", src: "/assets/sketchforge/shape-icons-gray/box.png", menuIcon: "/assets/sketchforge/shape-icons-gray/box.png", kind: "box", color: "#d41721" },
-  { id: "cylinder", name: "Cylinder", src: "/assets/sketchforge/shape-icons-gray/cylinder.png", menuIcon: "/assets/sketchforge/shape-icons-gray/cylinder.png", kind: "cylinder", color: "#d97813" },
-  { id: "sphere", name: "Sphere", src: "/assets/sketchforge/shape-icons-gray/sphere.png", menuIcon: "/assets/sketchforge/shape-icons-gray/sphere.png", kind: "sphere", color: "#0098c7" },
-  { id: "cone", name: "Cone", src: "/assets/sketchforge/shape-icons-gray/cone.png", menuIcon: "/assets/sketchforge/shape-icons-gray/cone.png", kind: "cone", color: "#6e2786" },
-  { id: "pyramid", name: "Pyramid", src: "/assets/sketchforge/shape-icons-gray/pyramid.png", menuIcon: "/assets/sketchforge/shape-icons-gray/pyramid.png", kind: "pyramid", color: "#f2cf10" },
-  { id: "wedge", name: "Wedge", src: "/assets/sketchforge/shape-icons-gray/wedge.png", menuIcon: "/assets/sketchforge/shape-icons-gray/wedge.png", kind: "wedge", color: "#33983d" },
-  { id: "text", name: "Text", src: "/assets/sketchforge/shape-icons-gray/text.png", menuIcon: "/assets/sketchforge/shape-icons-gray/text.png", kind: "text", color: "#cf101b" },
-  { id: "round-roof", name: "Round Roof", src: "/assets/sketchforge/shape-icons-gray/round-roof.png", menuIcon: "/assets/sketchforge/shape-icons-gray/round-roof.png", kind: "roundRoof", color: "#67c4ce" },
-  { id: "half-sphere", name: "Half Sphere", src: "/assets/sketchforge/shape-icons-gray/half-sphere.png", menuIcon: "/assets/sketchforge/shape-icons-gray/half-sphere.png", kind: "halfSphere", color: "#c9009a" },
-  { id: "torus", name: "Torus", src: "/assets/sketchforge/shape-icons-gray/torus.png", menuIcon: "/assets/sketchforge/shape-icons-gray/torus.png", kind: "torus", color: "#0098c7" },
-  { id: "tube", name: "Tube", src: "/assets/sketchforge/shape-icons-gray/tube.png", menuIcon: "/assets/sketchforge/shape-icons-gray/tube.png", kind: "tube", color: "#ce7013" },
-  { id: "gear", name: "Gear", src: "/assets/sketchforge/gear-types/spur.png", menuIcon: "/assets/sketchforge/gear-types/spur.png", kind: "gear", color: "#6f7f8d" },
+  { id: "box", name: "Box", src: shapeAssetPath("shape-icons-gray/box.png"), menuIcon: shapeAssetPath("shape-icons-gray/box.png"), kind: "box", color: "#d41721" },
+  { id: "cylinder", name: "Cylinder", src: shapeAssetPath("shape-icons-gray/cylinder.png"), menuIcon: shapeAssetPath("shape-icons-gray/cylinder.png"), kind: "cylinder", color: "#d97813" },
+  { id: "sphere", name: "Sphere", src: shapeAssetPath("shape-icons-gray/sphere.png"), menuIcon: shapeAssetPath("shape-icons-gray/sphere.png"), kind: "sphere", color: "#0098c7" },
+  { id: "cone", name: "Cone", src: shapeAssetPath("shape-icons-gray/cone.png"), menuIcon: shapeAssetPath("shape-icons-gray/cone.png"), kind: "cone", color: "#6e2786" },
+  { id: "pyramid", name: "Pyramid", src: shapeAssetPath("shape-icons-gray/pyramid.png"), menuIcon: shapeAssetPath("shape-icons-gray/pyramid.png"), kind: "pyramid", color: "#f2cf10" },
+  { id: "wedge", name: "Wedge", src: shapeAssetPath("shape-icons-gray/wedge.png"), menuIcon: shapeAssetPath("shape-icons-gray/wedge.png"), kind: "wedge", color: "#33983d" },
+  { id: "text", name: "Text", src: shapeAssetPath("shape-icons-gray/text.png"), menuIcon: shapeAssetPath("shape-icons-gray/text.png"), kind: "text", color: "#cf101b" },
+  { id: "round-roof", name: "Round Roof", src: shapeAssetPath("shape-icons-gray/round-roof.png"), menuIcon: shapeAssetPath("shape-icons-gray/round-roof.png"), kind: "roundRoof", color: "#67c4ce" },
+  { id: "half-sphere", name: "Half Sphere", src: shapeAssetPath("shape-icons-gray/half-sphere.png"), menuIcon: shapeAssetPath("shape-icons-gray/half-sphere.png"), kind: "halfSphere", color: "#c9009a" },
+  { id: "torus", name: "Torus", src: shapeAssetPath("shape-icons-gray/torus.png"), menuIcon: shapeAssetPath("shape-icons-gray/torus.png"), kind: "torus", color: "#0098c7" },
+  { id: "tube", name: "Tube", src: shapeAssetPath("shape-icons-gray/tube.png"), menuIcon: shapeAssetPath("shape-icons-gray/tube.png"), kind: "tube", color: "#ce7013" },
+  { id: "gear", name: "Gear", src: shapeAssetPath("gear-types/spur.png"), menuIcon: shapeAssetPath("gear-types/spur.png"), kind: "gear", color: "#6f7f8d" },
 ];
 
 export function shapeAssetDefaultDimensions(kind: ShapeKind) {
