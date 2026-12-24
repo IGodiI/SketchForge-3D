@@ -195,6 +195,14 @@ describe("workplane shape helpers", () => {
     expect(workplaneShapesEqual(first, sameValues)).toBe(false);
   });
 
+  it("treats involute gear settings as meaningful shape changes", () => {
+    const legacy = shape({ kind: "gear", gearProfile: "legacy", pressureAngle: 20, backlash: 0.08 });
+    expect(workplaneShapesEqual(legacy, { ...legacy, gearProfile: "involute" })).toBe(false);
+    expect(workplaneShapesEqual(legacy, { ...legacy, pressureAngle: 22 })).toBe(false);
+    expect(workplaneShapesEqual(legacy, { ...legacy, backlash: 0.12 })).toBe(false);
+    expect(workplaneShapesEqual(legacy, { ...legacy })).toBe(true);
+  });
+
   it("serializes canonical shapes for sync", () => {
     expect(JSON.parse(serializeShapesForSync([shape({ rotation: 359.9, mirrorX: false })]))).toEqual([
       expect.objectContaining({
