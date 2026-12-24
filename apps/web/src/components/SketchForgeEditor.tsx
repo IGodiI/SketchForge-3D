@@ -2255,6 +2255,9 @@ function geometryMeshForShape(shape: WorkplaneShape): MeshData | null {
         toothWidth: shape.toothWidth,
         centerHoleSize: shape.centerHoleSize,
         gearType: shape.gearType,
+        gearProfile: shape.gearProfile,
+        pressureAngle: shape.pressureAngle,
+        backlash: shape.backlash,
         helixAngle: shape.helixAngle,
         helixQuality: shape.helixQuality,
       });
