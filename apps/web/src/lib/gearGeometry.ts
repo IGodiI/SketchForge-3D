@@ -6,6 +6,9 @@ export const DEFAULT_GEAR_TEETH = 12;
 export const DEFAULT_GEAR_TOOTH_SIZE = 2.5;
 export const DEFAULT_GEAR_CENTER_HOLE_SIZE = 6;
 export const DEFAULT_GEAR_TYPE: GearType = "spur";
+export const DEFAULT_GEAR_PROFILE: GearToothProfile = "legacy";
+export const DEFAULT_GEAR_PRESSURE_ANGLE = 20;
+export const DEFAULT_GEAR_BACKLASH = 0.08;
 export const DEFAULT_GEAR_HELIX_ANGLE = 22.5;
 export const DEFAULT_GEAR_HELIX_QUALITY = 16;
 export const MIN_GEAR_TEETH = 6;
@@ -23,7 +26,7 @@ export function normalizeGearTeeth(value?: number) {
   return clamp(Math.round(Number.isFinite(value) ? value as number : DEFAULT_GEAR_TEETH), MIN_GEAR_TEETH, MAX_GEAR_TEETH);
 }
 
-export function normalizeGearType(value?: string): GearType {
+export function normalizeGearProfile(value?: string): GearToothProfile {\n  return value === "involute" ? "involute" : DEFAULT_GEAR_PROFILE;\n}\n\nexport function normalizeGearPressureAngle(value?: number) {\n  return clamp(Number.isFinite(value) ? value as number : DEFAULT_GEAR_PRESSURE_ANGLE, 14.5, 25);\n}\n\nexport function normalizeGearBacklash(value?: number, width = 30, teeth = DEFAULT_GEAR_TEETH) {\n  const pitch = gearToothPitch(width, width, teeth);\n  return clamp(Number.isFinite(value) ? value as number : DEFAULT_GEAR_BACKLASH, 0, pitch * 0.2);\n}\n\nexport function normalizeGearType(value?: string): GearType {
   return value === "helical" || value === "bevel" ? value : DEFAULT_GEAR_TYPE;
 }
 
@@ -74,13 +77,13 @@ export function normalizeGearHelixQuality(value?: number) {
   );
 }
 
-export function gearSettings(shape: Pick<WorkplaneShape, "width" | "depth" | "teeth" | "toothSize" | "toothWidth" | "centerHoleSize" | "gearType" | "helixAngle" | "helixQuality">) {
+export function gearSettings(shape: Pick<WorkplaneShape, "width" | "depth" | "teeth" | "toothSize" | "toothWidth" | "centerHoleSize" | "gearType" | "helixAngle" | "helixQuality" | "gearProfile" | "pressureAngle" | "backlash">) {
   return {
     teeth: normalizeGearTeeth(shape.teeth),
     toothSize: normalizeGearToothSize(shape.toothSize, shape.width, shape.depth),
     toothWidth: normalizeGearToothWidth(shape.toothWidth, shape.width, shape.depth, shape.teeth),
     centerHoleSize: normalizeGearCenterHoleSize(shape.centerHoleSize, shape.width, shape.depth, shape.toothSize),
-    gearType: normalizeGearType(shape.gearType),
+    gearType: normalizeGearType(shape.gearType),\n    gearProfile: normalizeGearProfile(shape.gearProfile),\n    pressureAngle: normalizeGearPressureAngle(shape.pressureAngle),\n    backlash: normalizeGearBacklash(shape.backlash, shape.width, shape.teeth),
     helixAngle: normalizeGearHelixAngle(shape.helixAngle),
     helixQuality: normalizeGearHelixQuality(shape.helixQuality),
   };
@@ -99,6 +102,68 @@ type GearGeometryOptions = {
   helixQuality?: number;
 };
 
+function involuteValue(alpha: number) {
+  return Math.tan(alpha) - alpha;
+}
+
+function createInvoluteGearOutline(
+  width: number,
+  depth: number,
+  teeth: number,
+  pressureAngleDegrees: number,
+  backlash: number,
+) {
+  const radius = Math.min(width, depth) / 2;
+  const module = (2 * radius) / (teeth + 2);
+  const pitchRadius = (module * teeth) / 2;
+  const outerRadius = radius;
+  const rootRadius = Math.max(radius * 0.2, pitchRadius - module * 1.25);
+  const pressureAngle = THREE.MathUtils.degToRad(pressureAngleDegrees);
+  const baseRadius = pitchRadius * Math.cos(pressureAngle);
+  const safeBaseRadius = Math.min(outerRadius * 0.999, Math.max(rootRadius, baseRadius));
+  const pitchAngle = (Math.PI * 2) / teeth;
+  const pitchHalfThickness = Math.max(0.01, Math.PI / (2 * teeth) - backlash / (2 * pitchRadius));
+  const samples = 10;
+  const points: Array<{ x: number; z: number }> = [];
+  const invPitch = involuteValue(pressureAngle);
+
+  const halfThicknessAt = (r: number) => {
+    const ratio = Math.max(1, r / safeBaseRadius);
+    const alpha = Math.acos(Math.min(1, safeBaseRadius / Math.max(safeBaseRadius, r)));
+    return Math.max(0.004, pitchHalfThickness + invPitch - involuteValue(alpha));
+  };
+  const pushPolar = (angle: number, r: number) => {
+    points.push({ x: Math.cos(angle) * r, z: Math.sin(angle) * r });
+  };
+
+  for (let tooth = 0; tooth < teeth; tooth += 1) {
+    const center = tooth * pitchAngle;
+    const rootHalfGap = pitchAngle * 0.5 - 0.025;
+    pushPolar(center - rootHalfGap, rootRadius);
+
+    const leftBaseHalf = halfThicknessAt(safeBaseRadius);
+    pushPolar(center - leftBaseHalf, safeBaseRadius);
+    for (let step = 1; step <= samples; step += 1) {
+      const r = safeBaseRadius + ((outerRadius - safeBaseRadius) * step) / samples;
+      pushPolar(center - halfThicknessAt(r), r);
+    }
+
+    const tipHalf = halfThicknessAt(outerRadius);
+    for (let step = 1; step <= 3; step += 1) {
+      const angle = center - tipHalf + (2 * tipHalf * step) / 3;
+      pushPolar(angle, outerRadius);
+    }
+
+    for (let step = samples - 1; step >= 0; step -= 1) {
+      const r = safeBaseRadius + ((outerRadius - safeBaseRadius) * step) / samples;
+      pushPolar(center + halfThicknessAt(r), r);
+    }
+    pushPolar(center + rootHalfGap, rootRadius);
+  }
+
+  return points;
+}
+
 export function createGearGeometry({
   width,
   depth,
@@ -110,6 +175,9 @@ export function createGearGeometry({
   gearType: requestedType,
   helixAngle: requestedHelixAngle,
   helixQuality: requestedHelixQuality,
+  gearProfile: requestedProfile,
+  pressureAngle: requestedPressureAngle,
+  backlash: requestedBacklash,
 }: GearGeometryOptions) {
   const safeWidth = Math.max(0.01, width);
   const safeDepth = Math.max(0.01, depth);
@@ -122,9 +190,11 @@ export function createGearGeometry({
   const centerHoleSize = normalizeGearCenterHoleSize(requestedCenterHoleSize, safeWidth, safeDepth, toothSize);
   const hasCenterHole = centerHoleSize > 0;
   const gearType = normalizeGearType(requestedType);
+  const gearProfile = normalizeGearProfile(requestedProfile);
+  const pressureAngle = normalizeGearPressureAngle(requestedPressureAngle);
+  const backlash = normalizeGearBacklash(requestedBacklash, Math.min(safeWidth, safeDepth), teeth);
   const helixAngle = normalizeGearHelixAngle(requestedHelixAngle);
   const helixQuality = normalizeGearHelixQuality(requestedHelixQuality);
-  const outlineCount = teeth * 4;
   const ringCount = gearType === "helical" ? helixQuality : 2;
   const twist = gearType === "helical" ? THREE.MathUtils.degToRad(helixAngle) : 0;
   const topScale = gearType === "bevel" ? 0.68 : 1;
@@ -134,7 +204,20 @@ export function createGearGeometry({
   const rootZ = Math.max(outerZ * 0.34, outerZ - toothSize);
   const boreX = centerHoleSize / 2;
   const boreZ = centerHoleSize / 2;
-  const toothPhases = [0.05, (1 - toothFraction) / 2, (1 + toothFraction) / 2, 0.95] as const;
+  const legacyPhases = [0.05, (1 - toothFraction) / 2, (1 + toothFraction) / 2, 0.95] as const;
+  const outline = gearProfile === "involute"
+    ? createInvoluteGearOutline(safeWidth, safeDepth, teeth, pressureAngle, backlash)
+    : Array.from({ length: teeth * 4 }, (_, point) => {
+      const tooth = Math.floor(point / 4);
+      const phase = legacyPhases[point % 4];
+      const angle = ((tooth + phase) / teeth) * Math.PI * 2;
+      const isOuter = point % 4 === 1 || point % 4 === 2;
+      return {
+        x: Math.cos(angle) * (isOuter ? outerX : rootX),
+        z: Math.sin(angle) * (isOuter ? outerZ : rootZ),
+      };
+    });
+  const outlineCount = outline.length;
   const positions: number[] = [];
   const indices: number[] = [];
 
@@ -146,16 +229,13 @@ export function createGearGeometry({
     const y = progress * safeHeight;
     const ringTwist = progress * twist;
     const scale = 1 + (topScale - 1) * progress;
+    const cosTwist = Math.cos(ringTwist);
+    const sinTwist = Math.sin(ringTwist);
 
-    for (let tooth = 0; tooth < teeth; tooth += 1) {
-      for (let phaseIndex = 0; phaseIndex < toothPhases.length; phaseIndex += 1) {
-        const phase = toothPhases[phaseIndex];
-        const angle = ((tooth + phase) / teeth) * Math.PI * 2 + ringTwist;
-        const isOuter = phaseIndex === 1 || phaseIndex === 2;
-        const radiusX = (isOuter ? outerX : rootX) * scale;
-        const radiusZ = (isOuter ? outerZ : rootZ) * scale;
-        positions.push(Math.cos(angle) * radiusX, y, Math.sin(angle) * radiusZ);
-      }
+    for (const point of outline) {
+      const x = point.x * (gearProfile === "involute" ? outerX / (Math.min(safeWidth, safeDepth) / 2) : 1);
+      const z = point.z * (gearProfile === "involute" ? outerZ / (Math.min(safeWidth, safeDepth) / 2) : 1);
+      positions.push((x * cosTwist - z * sinTwist) * scale, y, (x * sinTwist + z * cosTwist) * scale);
     }
 
     for (let point = 0; point < outlineCount; point += 1) {
