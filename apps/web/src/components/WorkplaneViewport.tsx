@@ -4818,7 +4818,9 @@ export function WorkplaneViewport({
     if (event.button !== 0 && event.pointerType !== "touch") {
       return;
     }
-    event.preventDefault();
+    if (event.pointerType !== "touch") {
+      event.preventDefault();
+    }
     event.stopPropagation();
     suppressViewCubeClickRef.current = false;
     const captureTarget = event.target instanceof HTMLElement ? event.target : event.currentTarget;
