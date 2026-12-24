@@ -32,6 +32,13 @@ import { DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, norm
 import { traceSketchForgeState } from "@/lib/stateTrace";
 import type { GridSize, ProjectAsset, WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 
+const APP_BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\\/+$/, "");
+
+function appPath(path = "/") {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return `${APP_BASE_PATH}${normalizedPath}` || "/";
+}
+
 function restoreGitHubPagesFallbackUrl() {
   if (typeof window === "undefined" || !window.location.search.startsWith("?/")) {
     return;
@@ -39,12 +46,11 @@ function restoreGitHubPagesFallbackUrl() {
 
   const fallbackPayload = window.location.search.slice(2);
   const queryIndex = fallbackPayload.indexOf("?");
-  const fallbackPath = queryIndex >= 0 ? fallbackPayload.slice(0, queryIndex) : fallbackPayload;
+  const rawFallbackPath = queryIndex >= 0 ? fallbackPayload.slice(0, queryIndex) : fallbackPayload;
+  const fallbackPath = rawFallbackPath.startsWith("/") ? rawFallbackPath : `/${rawFallbackPath}`;
   const restoredQuery = queryIndex >= 0 ? fallbackPayload.slice(queryIndex + 1) : "";
-  const configuredBasePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
-  const basePath = configuredBasePath.endsWith("/") ? configuredBasePath.slice(0, -1) : configuredBasePath;
 
-  if (!basePath || !fallbackPath.startsWith(`${basePath}/`)) {
+  if (!APP_BASE_PATH || (fallbackPath !== APP_BASE_PATH && !fallbackPath.startsWith(`${APP_BASE_PATH}/`))) {
     return;
   }
 
@@ -680,7 +686,7 @@ export default function Home() {
     setActiveProjectId(null);
     setView("dashboard");
     if (typeof window !== "undefined") {
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(null, "", appPath("/"));
     }
   }, [activeProjectId, projects]);
 
@@ -790,7 +796,7 @@ export default function Home() {
         setProjects(storedProjects);
         setActiveProjectId(null);
         setView("dashboard");
-        window.history.replaceState(null, "", "/");
+        window.history.replaceState(null, "", appPath("/"));
         return;
       }
       setProjects(storedProjects.map((project) => (project.id === projectId ? { ...project, updatedAt: Date.now() } : project)));
@@ -821,7 +827,7 @@ export default function Home() {
     setEditorStarted(true);
     setView("editor");
     if (typeof window !== "undefined") {
-      const nextUrl = projectId ? `/?editor=1&project=${encodeURIComponent(projectId)}` : "/?editor=1";
+      const nextUrl = projectId ? `${appPath("/")}?editor=1&project=${encodeURIComponent(projectId)}` : `${appPath("/")}?editor=1`;
       window.history.replaceState(null, "", nextUrl);
     }
   };
@@ -1308,7 +1314,7 @@ export default function Home() {
     setEditorLoading(false);
     setView("dashboard");
     if (typeof window !== "undefined") {
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(null, "", appPath("/"));
     }
   };
 
