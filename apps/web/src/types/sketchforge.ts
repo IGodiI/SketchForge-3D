@@ -60,6 +60,9 @@ export type ShapeCustomization = {
   toothWidth?: number;
   centerHoleSize?: number;
   gearType?: GearType;
+  gearProfile?: GearToothProfile;
+  pressureAngle?: number;
+  backlash?: number;
   helixAngle?: number;
   helixQuality?: number;
   text?: string;
