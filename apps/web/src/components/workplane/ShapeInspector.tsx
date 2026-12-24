@@ -6,7 +6,6 @@ import { ChevronDown, ChevronUp, LockKeyhole, LockKeyholeOpen, Split } from "luc
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { ToolbarHideSelectedIcon } from "@/components/icons";
 import {
-  DEFAULT_GEAR_BACKLASH,
   DEFAULT_GEAR_HELIX_ANGLE,
   DEFAULT_GEAR_HELIX_QUALITY,
   DEFAULT_GEAR_TEETH,
