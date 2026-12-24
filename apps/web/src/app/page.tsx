@@ -32,6 +32,28 @@ import { DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, norm
 import { traceSketchForgeState } from "@/lib/stateTrace";
 import type { GridSize, ProjectAsset, WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 
+function restoreGitHubPagesFallbackUrl() {
+  if (typeof window === "undefined" || !window.location.search.startsWith("?/")) {
+    return;
+  }
+
+  const fallbackPayload = window.location.search.slice(2);
+  const queryIndex = fallbackPayload.indexOf("?");
+  const fallbackPath = queryIndex >= 0 ? fallbackPayload.slice(0, queryIndex) : fallbackPayload;
+  const restoredQuery = queryIndex >= 0 ? fallbackPayload.slice(queryIndex + 1) : "";
+  const configuredBasePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+  const basePath = configuredBasePath.endsWith("/") ? configuredBasePath.slice(0, -1) : configuredBasePath;
+
+  if (!basePath || !fallbackPath.startsWith(`${basePath}/`)) {
+    return;
+  }
+
+  const restoredUrl = `${fallbackPath}${restoredQuery ? `?${restoredQuery}` : ""}${window.location.hash}`;
+  window.history.replaceState(window.history.state, "", restoredUrl);
+}
+
+restoreGitHubPagesFallbackUrl();
+
 type AppView = "dashboard" | "editor";
 type ViewMode = "grid" | "list";
 type DashboardSection = "home" | "shared" | "challenges" | "customization";
